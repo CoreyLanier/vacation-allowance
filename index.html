@@ -14,7 +14,6 @@
       --accent: #38bdf8;
       --green: #22c55e;
       --amber: #f59e0b;
-      --red: #ef4444;
       --border: #334155;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -23,7 +22,7 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      padding: 14px 14px 48px;
+      padding: 14px 14px 56px;
       max-width: 520px;
       margin-inline: auto;
     }
@@ -84,9 +83,9 @@
     .mode-btn.spend-active { background: rgba(56, 189, 248, 0.16); border-color: var(--accent); color: var(--accent); }
     .mode-btn.bonus-active { background: rgba(34, 197, 94, 0.16); border-color: var(--green); color: var(--green); }
     .input-row { display: grid; grid-template-columns: 115px 1fr; gap: 8px; margin-bottom: 10px; }
-    input[type="number"], input[type="text"] {
+    input[type="number"], input[type="text"], textarea {
       width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text);
-      border-radius: 10px; padding: 11px 12px; font-size: 1rem;
+      border-radius: 10px; padding: 11px 12px; font-size: 1rem; font-family: inherit;
     }
     .borrow-box {
       background: rgba(245, 158, 11, 0.14); border: 1px solid var(--amber);
@@ -101,6 +100,10 @@
     }
     .submit-btn.bonus { background: var(--green); color: #052e16; }
     .submit-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .secondary-btn {
+      width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--card-2); color: var(--text); font-size: 0.86rem; font-weight: 700; margin-top: 6px;
+    }
     .tx-item {
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
       padding: 10px 0; border-bottom: 1px solid var(--border);
@@ -117,12 +120,13 @@
       border-radius: 8px; padding: 5px 8px; font-size: 0.75rem;
     }
     .modal-backdrop {
-      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.78);
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.82);
       display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+      overflow-y: auto;
     }
     .modal {
       background: var(--card); border: 1px solid var(--border); border-radius: 16px;
-      width: 100%; max-width: 420px; padding: 16px;
+      width: 100%; max-width: 420px; padding: 16px; max-height: 90vh; overflow-y: auto;
     }
     .field { margin-bottom: 10px; }
     .field label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
@@ -137,12 +141,9 @@
   <div class="topbar">
     <div>
       <div class="title">🏰 Disney Allowance</div>
-      <div class="subtitle" id="syncStatus">Syncing with Google Sheets...</div>
+      <div class="subtitle" id="syncStatus">Saved on this phone</div>
     </div>
-    <div style="display:flex; gap:6px;">
-      <button class="icon-btn" data-action="refresh">↻ Sync</button>
-      <button class="icon-btn" data-action="open-settings">⚙️</button>
-    </div>
+    <button class="icon-btn" data-action="open-settings">⚙️ Settings</button>
   </div>
 
   <div class="day-bar">
@@ -167,7 +168,7 @@
   <div id="settingsModal" class="modal-backdrop hidden">
     <div class="modal">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-        <strong style="font-size:1.05rem;">Trip Settings</strong>
+        <strong style="font-size:1.05rem;">Trip Settings & Backup</strong>
         <button class="icon-btn" data-action="close-settings">✕</button>
       </div>
       <div class="field"><label>Child 1 Name</label><input type="text" id="setKid1" /></div>
@@ -177,20 +178,53 @@
         <div class="field"><label>Total Days</label><input type="number" id="setDays" step="1" /></div>
         <div class="field"><label>Current Day</label><input type="number" id="setCurrDay" step="1" /></div>
       </div>
-      <button class="submit-btn" style="margin-top:6px;" data-action="save-settings">Save to Google Sheet</button>
+      <button class="submit-btn" data-action="save-settings">Save Settings</button>
+
+      <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
+        <label style="display:block; font-size:0.78rem; color:var(--muted); margin-bottom:6px;">Backup / Restore JSON</label>
+        <textarea id="backupBox" rows="3" placeholder="Tap Export JSON or paste backup JSON to restore..."></textarea>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button class="secondary-btn" data-action="export-json">Export JSON</button>
+          <button class="secondary-btn" data-action="import-json">Import JSON</button>
+        </div>
+      </div>
     </div>
   </div>
 
   <div id="toast" class="toast hidden"></div>
 
   <script>
-    const state = {
+    const STORAGE_KEY = 'disney_allowance_tracker_v1';
+    const defaultState = {
       settings: { kid1: 'Sophia', kid2: 'Carter', dailyAllowance: 25, totalDays: 6, currentDay: 1 },
       transactions: [],
       activeTab: 'kid1',
-      entryMode: 'spend',
-      busy: false
+      entryMode: 'spend'
     };
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY) || (window.name && window.name.startsWith('DAT_V1:') ? window.name.slice(7) : '');
+        if (!raw) return structuredClone(defaultState);
+        const parsed = JSON.parse(raw);
+        return {
+          settings: { ...defaultState.settings, ...(parsed.settings || {}) },
+          transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+          activeTab: parsed.activeTab || 'kid1',
+          entryMode: parsed.entryMode || 'spend'
+        };
+      } catch (_) {
+        return structuredClone(defaultState);
+      }
+    }
+
+    let state = loadState();
+
+    function saveState() {
+      const serialized = JSON.stringify(state);
+      try { localStorage.setItem(STORAGE_KEY, serialized); } catch (_) {}
+      try { window.name = 'DAT_V1:' + serialized; } catch (_) {}
+    }
 
     const fmt = (n) => '$' + Number(n || 0).toFixed(2);
     const esc = (s) => String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -200,7 +234,7 @@
       el.textContent = msg;
       el.classList.remove('hidden');
       clearTimeout(window._toastTimer);
-      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
     }
 
     function calcStats(kidName) {
@@ -316,7 +350,7 @@
       return `
         <div class="card">
           <div style="font-weight:700; font-size:0.9rem; margin-bottom:6px;">Recent Activity</div>
-          ${list.slice(0, 25).map(t => `
+          ${list.map(t => `
             <div class="tx-item">
               <div>
                 <div style="font-weight:600; font-size:0.92rem;">
@@ -324,7 +358,7 @@
                   ${t.type === 'bonus' ? '<span class="badge badge-bonus">⭐ Bonus</span>' : ''}
                   ${t.borrowed ? '<span class="badge badge-borrow">Borrowed</span>' : ''}
                 </div>
-                <div style="font-size:0.74rem; color:var(--muted);">${esc(t.timestamp.replace('T', ' ').slice(0, 16))}</div>
+                <div style="font-size:0.74rem; color:var(--muted);">${esc(t.timestamp)}</div>
               </div>
               <div style="display:flex; align-items:center; gap:8px;">
                 <strong style="color:${t.type === 'bonus' ? 'var(--green)' : 'var(--text)'};">
@@ -347,7 +381,7 @@
       const amt = parseFloat(amtEl.value) || 0;
       if (state.entryMode === 'bonus') {
         alertEl.classList.add('hidden');
-        btnEl.disabled = state.busy || amt <= 0;
+        btnEl.disabled = amt <= 0;
         return;
       }
 
@@ -366,28 +400,11 @@
         checkEl.classList.remove('hidden');
         const diff = amt - Math.max(0, st.availableToday);
         document.getElementById('borrowMsg').textContent = `Borrows ${fmt(diff)} from future days. Parent approve?`;
-        btnEl.disabled = state.busy || !checkEl.checked;
+        btnEl.disabled = !checkEl.checked;
       } else {
         alertEl.classList.add('hidden');
-        btnEl.disabled = state.busy || amt <= 0;
+        btnEl.disabled = amt <= 0;
       }
-    }
-
-    function applyServerState(res) {
-      state.busy = false;
-      if (res && res.settings) state.settings = res.settings;
-      if (res && res.transactions) state.transactions = res.transactions;
-      document.getElementById('syncStatus').textContent = 'Synced • Live Google Sheet';
-      render();
-    }
-
-    function syncFromSheet() {
-      document.getElementById('syncStatus').textContent = 'Syncing...';
-      google.script.run.withSuccessHandler(applyServerState).withFailureHandler(err => {
-        state.busy = false;
-        document.getElementById('syncStatus').textContent = 'Sync error — tap Refresh';
-        toast('Error: ' + err.message);
-      }).getAppState();
     }
 
     document.addEventListener('click', (e) => {
@@ -395,42 +412,44 @@
       if (!btn) return;
       const action = btn.dataset.action;
 
-      if (action === 'refresh') syncFromSheet();
-      if (action === 'tab') { state.activeTab = btn.dataset.tab; render(); }
-      if (action === 'mode') { state.entryMode = btn.dataset.mode; render(); }
+      if (action === 'tab') { state.activeTab = btn.dataset.tab; saveState(); render(); }
+      if (action === 'mode') { state.entryMode = btn.dataset.mode; saveState(); render(); }
 
       if (action === 'day-dec' || action === 'day-inc') {
-        if (state.busy) return;
         const delta = action === 'day-inc' ? 1 : -1;
-        const next = Math.min(state.settings.totalDays, Math.max(1, state.settings.currentDay + delta));
-        if (next === state.settings.currentDay) return;
-        state.busy = true;
-        document.getElementById('syncStatus').textContent = 'Updating day...';
-        google.script.run.withSuccessHandler(res => { applyServerState(res); toast('Updated to Day ' + next); })
-          .updateSettings({ ...state.settings, currentDay: next });
+        state.settings.currentDay = Math.min(state.settings.totalDays, Math.max(1, state.settings.currentDay + delta));
+        saveState();
+        render();
+        toast('Trip Day ' + state.settings.currentDay);
       }
 
       if (action === 'submit-tx') {
-        if (state.busy) return;
         const amt = parseFloat(document.getElementById('amtInput').value) || 0;
         const note = document.getElementById('noteInput').value.trim();
         if (amt <= 0) return;
         const activeKid = state.activeTab === 'kid1' ? state.settings.kid1 : state.settings.kid2;
         const st = calcStats(activeKid);
         const borrowed = state.entryMode === 'spend' && amt > st.availableToday + 0.001;
-        state.busy = true;
-        evaluateForm();
-        document.getElementById('syncStatus').textContent = 'Saving to Sheet...';
-        google.script.run.withSuccessHandler(res => { applyServerState(res); toast('Saved!'); })
-          .addTransaction({ kid: activeKid, type: state.entryMode, amount: amt, note, borrowed });
+        state.transactions.unshift({
+          id: 'tx_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          timestamp: new Date().toLocaleString(),
+          kid: activeKid,
+          type: state.entryMode,
+          amount: amt,
+          note,
+          borrowed
+        });
+        saveState();
+        render();
+        toast(state.entryMode === 'bonus' ? 'Bonus added!' : 'Purchase logged!');
       }
 
       if (action === 'del-tx') {
-        if (state.busy || !confirm('Delete this entry?')) return;
-        state.busy = true;
-        document.getElementById('syncStatus').textContent = 'Deleting...';
-        google.script.run.withSuccessHandler(res => { applyServerState(res); toast('Deleted'); })
-          .deleteTransaction(btn.dataset.id);
+        if (!confirm('Delete this entry?')) return;
+        state.transactions = state.transactions.filter(t => t.id !== btn.dataset.id);
+        saveState();
+        render();
+        toast('Entry deleted');
       }
 
       if (action === 'open-settings') {
@@ -439,6 +458,7 @@
         document.getElementById('setDaily').value = state.settings.dailyAllowance;
         document.getElementById('setDays').value = state.settings.totalDays;
         document.getElementById('setCurrDay').value = state.settings.currentDay;
+        document.getElementById('backupBox').value = '';
         document.getElementById('settingsModal').classList.remove('hidden');
       }
 
@@ -447,23 +467,50 @@
       }
 
       if (action === 'save-settings') {
-        if (state.busy) return;
-        state.busy = true;
+        const oldKid1 = state.settings.kid1;
+        const oldKid2 = state.settings.kid2;
+        const newKid1 = document.getElementById('setKid1').value.trim() || 'Sophia';
+        const newKid2 = document.getElementById('setKid2').value.trim() || 'Carter';
+        state.transactions.forEach(t => {
+          if (t.kid === oldKid1) t.kid = newKid1;
+          else if (t.kid === oldKid2) t.kid = newKid2;
+        });
+        state.settings.kid1 = newKid1;
+        state.settings.kid2 = newKid2;
+        state.settings.dailyAllowance = Math.max(1, Number(document.getElementById('setDaily').value) || 25);
+        state.settings.totalDays = Math.max(1, Number(document.getElementById('setDays').value) || 6);
+        state.settings.currentDay = Math.min(state.settings.totalDays, Math.max(1, Number(document.getElementById('setCurrDay').value) || 1));
+        saveState();
         document.getElementById('settingsModal').classList.add('hidden');
-        document.getElementById('syncStatus').textContent = 'Saving settings...';
-        google.script.run.withSuccessHandler(res => { applyServerState(res); toast('Settings saved'); })
-          .updateSettings({
-            kid1: document.getElementById('setKid1').value,
-            kid2: document.getElementById('setKid2').value,
-            dailyAllowance: Number(document.getElementById('setDaily').value) || 25,
-            totalDays: Number(document.getElementById('setDays').value) || 6,
-            currentDay: Number(document.getElementById('setCurrDay').value) || 1
-          });
+        render();
+        toast('Settings saved');
+      }
+
+      if (action === 'export-json') {
+        document.getElementById('backupBox').value = JSON.stringify({
+          settings: state.settings,
+          transactions: state.transactions
+        }, null, 2);
+        toast('Backup JSON ready to copy');
+      }
+
+      if (action === 'import-json') {
+        try {
+          const imported = JSON.parse(document.getElementById('backupBox').value);
+          if (!Array.isArray(imported.transactions)) throw new Error('Invalid format');
+          state.settings = { ...state.settings, ...(imported.settings || {}) };
+          state.transactions = imported.transactions;
+          saveState();
+          document.getElementById('settingsModal').classList.add('hidden');
+          render();
+          toast('Backup restored');
+        } catch (_) {
+          toast('Invalid JSON backup');
+        }
       }
     });
 
     render();
-    syncFromSheet();
   </script>
 </body>
 </html>
