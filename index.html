@@ -70,4 +70,557 @@
     .stat-val.pos { color: var(--green); }
     .stat-val.neg { color: var(--amber); }
     .progress-wrap {
-      height: 8px; background: var
+      height: 8px; background: var(--bg); border-radius: 999px; overflow: hidden; margin-top: 10px;
+    }
+    .progress-fill { height: 100%; background: var(--accent); transition: width 0.25s ease; }
+    .mode-row {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px;
+    }
+    .mode-btn {
+      padding: 10px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--muted); font-weight: 700; font-size: 0.85rem;
+    }
+    .mode-btn.spend-active { background: rgba(56, 189, 248, 0.16); border-color: var(--accent); color: var(--accent); }
+    .mode-btn.bonus-active { background: rgba(34, 197, 94, 0.16); border-color: var(--green); color: var(--green); }
+    .input-row { display: grid; grid-template-columns: 115px 1fr; gap: 8px; margin-bottom: 10px; }
+    input[type="number"], input[type="text"], textarea {
+      width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text);
+      border-radius: 10px; padding: 11px 12px; font-size: 1rem; font-family: inherit;
+    }
+    .borrow-box {
+      background: rgba(245, 158, 11, 0.14); border: 1px solid var(--amber);
+      border-radius: 12px; padding: 10px 12px; margin-bottom: 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      font-size: 0.83rem; color: #fde68a;
+    }
+    .hidden { display: none !important; }
+    .submit-btn {
+      width: 100%; padding: 13px; border-radius: 12px; border: none;
+      background: var(--accent); color: #082f49; font-size: 0.98rem; font-weight: 800;
+    }
+    .submit-btn.bonus { background: var(--green); color: #052e16; }
+    .submit-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .secondary-btn {
+      display: block; text-align: center; width: 100%; padding: 10px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--card-2); color: var(--text);
+      font-size: 0.86rem; font-weight: 700; margin-top: 6px;
+    }
+    .tx-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 0; border-bottom: 1px solid var(--border);
+    }
+    .tx-item:last-child { border-bottom: none; }
+    .badge {
+      display: inline-block; font-size: 0.7rem; font-weight: 700; padding: 2px 7px;
+      border-radius: 6px; margin-left: 6px;
+    }
+    .badge-borrow { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+    .badge-bonus { background: rgba(34, 197, 94, 0.2); color: #86efac; }
+    .del-btn {
+      background: transparent; border: 1px solid var(--border); color: var(--muted);
+      border-radius: 8px; padding: 5px 8px; font-size: 0.75rem;
+    }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.82);
+      display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+      overflow-y: auto;
+    }
+    .modal {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      width: 100%; max-width: 420px; padding: 16px; max-height: 90vh; overflow-y: auto;
+    }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+    .toast {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      background: #0f172a; border: 1px solid var(--accent); color: var(--text);
+      padding: 9px 14px; border-radius: 999px; font-size: 0.82rem; font-weight: 600; z-index: 60;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <div class="title">🏰 Disney Allowance</div>
+      <div class="subtitle" id="syncStatus">Saved on this phone</div>
+    </div>
+    <button class="icon-btn" data-action="open-settings">⚙️ Settings</button>
+  </div>
+
+  <div class="day-bar">
+    <div>
+      <div style="font-weight:700; font-size:0.92rem;" id="dayLabel">Trip Day 1 of 6</div>
+      <div style="font-size:0.75rem; color:var(--muted);" id="unlockSub">$25.00 unlocked so far</div>
+    </div>
+    <div class="day-controls">
+      <button class="step-btn" data-action="day-dec">−</button>
+      <button class="step-btn" data-action="day-inc">+</button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-action="tab" data-tab="kid1" id="tabKid1">Sophia</button>
+    <button class="tab" data-action="tab" data-tab="kid2" id="tabKid2">Carter</button>
+    <button class="tab" data-action="tab" data-tab="both" id="tabBoth">Both Kids</button>
+  </div>
+
+  <div id="mainView"></div>
+
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <strong style="font-size:1.05rem;">Trip Settings & Backup</strong>
+        <button class="icon-btn" data-action="close-settings">✕</button>
+      </div>
+      <div class="field"><label>Child 1 Name</label><input type="text" id="setKid1" /></div>
+      <div class="field"><label>Child 2 Name</label><input type="text" id="setKid2" /></div>
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+        <div class="field"><label>Daily ($)</label><input type="number" id="setDaily" step="1" /></div>
+        <div class="field"><label>Total Days</label><input type="number" id="setDays" step="1" /></div>
+        <div class="field"><label>Current Day</label><input type="number" id="setCurrDay" step="1" /></div>
+      </div>
+      <button class="submit-btn" data-action="save-settings">Save Settings</button>
+
+      <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
+        <label style="display:block; font-size:0.78rem; color:var(--muted); margin-bottom:6px;">Backup / Restore JSON</label>
+        <label class="secondary-btn file-btn" for="jsonFileInput">📁 Upload JSON File</label>
+        <input type="file" id="jsonFileInput" accept=".json,.txt,application/json,text/plain" class="hidden" />
+        <textarea id="backupBox" rows="3" style="margin-top:8px;" placeholder="Or paste JSON backup text here and tap Import JSON..."></textarea>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button class="secondary-btn" data-action="export-json">Export JSON</button>
+          <button class="secondary-btn" data-action="import-json">Import JSON</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'disney_allowance_tracker_v2';
+
+      function makeBlankState() {
+        return {
+          dailyAllowance: 25,
+          totalDays: 6,
+          currentDay: 1,
+          activeTab: 'kid1',
+          entryMode: 'spend',
+          kids: {
+            kid1: { id: 'kid1', name: 'Sophia', transactions: [] },
+            kid2: { id: 'kid2', name: 'Carter', transactions: [] }
+          }
+        };
+      }
+
+      function cleanJsonString(raw) {
+        return String(raw || '')
+          .replace(/^\uFEFF/, '')
+          .replace(/[\u201C\u201D]/g, '"')
+          .replace(/[\u2018\u2019]/g, "'")
+          .replace(/,\s*([}\]])/g, '$1')
+          .trim();
+      }
+
+      function normalizeImported(parsed) {
+        if (parsed && parsed.kids && parsed.kids.kid1 && parsed.kids.kid2) {
+          return {
+            dailyAllowance: Number(parsed.dailyAllowance) || 25,
+            totalDays: Number(parsed.totalDays) || 6,
+            currentDay: Number(parsed.currentDay) || 1,
+            activeTab: parsed.activeTab || 'kid1',
+            entryMode: parsed.entryMode || 'spend',
+            kids: {
+              kid1: {
+                id: 'kid1',
+                name: parsed.kids.kid1.name || 'Sophia',
+                transactions: Array.isArray(parsed.kids.kid1.transactions) ? parsed.kids.kid1.transactions : []
+              },
+              kid2: {
+                id: 'kid2',
+                name: parsed.kids.kid2.name || 'Carter',
+                transactions: Array.isArray(parsed.kids.kid2.transactions) ? parsed.kids.kid2.transactions : []
+              }
+            }
+          };
+        }
+        if (parsed && parsed.settings && Array.isArray(parsed.transactions)) {
+          const k1Name = parsed.settings.kid1 || 'Sophia';
+          const k2Name = parsed.settings.kid2 || 'Carter';
+          const k1Tx = [];
+          const k2Tx = [];
+          [...parsed.transactions].reverse().forEach(t => {
+            const item = {
+              id: t.id || ('tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
+              type: t.type === 'bonus' ? 'bonus' : 'spend',
+              amount: Number(t.amount) || 0,
+              note: t.note || '',
+              day: Number(t.day) || Number(parsed.settings.currentDay) || 1,
+              timeLabel: t.timeLabel || t.timestamp || '',
+              borrowed: Boolean(t.borrowed)
+            };
+            if (t.kid === k2Name) k2Tx.push(item);
+            else k1Tx.push(item);
+          });
+          return {
+            dailyAllowance: Number(parsed.settings.dailyAllowance) || 25,
+            totalDays: Number(parsed.settings.totalDays) || 6,
+            currentDay: Number(parsed.settings.currentDay) || 1,
+            activeTab: 'kid1',
+            entryMode: 'spend',
+            kids: {
+              kid1: { id: 'kid1', name: k1Name, transactions: k1Tx },
+              kid2: { id: 'kid2', name: k2Name, transactions: k2Tx }
+            }
+          };
+        }
+        throw new Error('Unrecognized backup structure');
+      }
+
+      function loadState() {
+        try {
+          let raw = '';
+          try { raw = localStorage.getItem(STORAGE_KEY) || ''; } catch (_) {}
+          if (!raw) {
+            try {
+              if (window.name && window.name.startsWith('DAT_V2:')) raw = window.name.slice(7);
+            } catch (_) {}
+          }
+          if (!raw) return makeBlankState();
+          return normalizeImported(JSON.parse(cleanJsonString(raw)));
+        } catch (_) {
+          return makeBlankState();
+        }
+      }
+
+      let state = loadState();
+
+      function saveState() {
+        const serialized = JSON.stringify(state);
+        try { localStorage.setItem(STORAGE_KEY, serialized); } catch (_) {}
+        try { window.name = 'DAT_V2:' + serialized; } catch (_) {}
+      }
+
+      const fmt = (n) => '$' + Number(n || 0).toFixed(2);
+      const esc = (s) => String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+      function toast(msg) {
+        const el = document.getElementById('toast');
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        clearTimeout(window._toastTimer);
+        window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+      }
+
+      function calcStats(kidKey) {
+        const { dailyAllowance, totalDays, currentDay } = state;
+        const unlocked = dailyAllowance * currentDay;
+        const baseCap = dailyAllowance * totalDays;
+        let spent = 0, bonus = 0;
+        (state.kids[kidKey]?.transactions || []).forEach(t => {
+          if (t.type === 'bonus') bonus += Number(t.amount) || 0;
+          else spent += Number(t.amount) || 0;
+        });
+        const availableToday = (unlocked + bonus) - spent;
+        const borrowed = Math.max(0, -availableToday);
+        const totalRemaining = (baseCap + bonus) - spent;
+        return { unlocked, baseCap, spent, bonus, availableToday, borrowed, totalRemaining };
+      }
+
+      function renderHistory(filterKey) {
+        const items = filterKey
+          ? (state.kids[filterKey]?.transactions || []).map(t => ({ ...t, kidKey: filterKey, kidName: state.kids[filterKey].name }))
+          : ['kid1', 'kid2'].flatMap(k => (state.kids[k]?.transactions || []).map(t => ({ ...t, kidKey: k, kidName: state.kids[k].name })));
+
+        if (!items.length) {
+          return `<div class="card" style="text-align:center; color:var(--muted); font-size:0.88rem;">No transactions logged yet.</div>`;
+        }
+
+        const sorted = [...items].reverse();
+        return `
+          <div class="card">
+            <div style="font-weight:700; font-size:0.9rem; margin-bottom:6px;">Recent Activity</div>
+            ${sorted.map(t => `
+              <div class="tx-item">
+                <div>
+                  <div style="font-weight:600; font-size:0.92rem;">
+                    ${!filterKey ? `<strong>${esc(t.kidName)}:</strong> ` : ''}${esc(t.note || (t.type === 'bonus' ? 'Good behavior bonus' : 'Park purchase'))}
+                    ${t.type === 'bonus' ? '<span class="badge badge-bonus">⭐ Bonus</span>' : ''}
+                    ${t.borrowed ? '<span class="badge badge-borrow">Borrowed</span>' : ''}
+                  </div>
+                  <div style="font-size:0.74rem; color:var(--muted);">Day ${esc(t.day || state.currentDay)}${t.timeLabel ? ' • ' + esc(t.timeLabel) : ''}</div>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <strong style="color:${t.type === 'bonus' ? 'var(--green)' : 'var(--text)'};">
+                    ${t.type === 'bonus' ? '+' : '−'}${fmt(t.amount)}
+                  </strong>
+                  <button class="del-btn" data-action="del-tx" data-kid="${esc(t.kidKey)}" data-id="${esc(t.id)}">✕</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>`;
+      }
+
+      function evaluateForm() {
+        const amtEl = document.getElementById('amtInput');
+        const alertEl = document.getElementById('borrowAlert');
+        const checkEl = document.getElementById('borrowCheck');
+        const btnEl = document.getElementById('submitBtn');
+        if (!amtEl || !btnEl || !alertEl || !checkEl) return;
+
+        const amt = parseFloat(amtEl.value) || 0;
+        if (state.entryMode === 'bonus') {
+          alertEl.classList.add('hidden');
+          btnEl.disabled = amt <= 0;
+          return;
+        }
+
+        const st = calcStats(state.activeTab);
+        const needsBorrow = amt > 0 && amt > st.availableToday + 0.001;
+        const exceedsCap = amt > st.totalRemaining + 0.001;
+
+        if (exceedsCap) {
+          alertEl.classList.remove('hidden');
+          document.getElementById('borrowMsg').textContent = `Exceeds total remaining (${fmt(st.totalRemaining)}).`;
+          checkEl.classList.add('hidden');
+          btnEl.disabled = true;
+        } else if (needsBorrow) {
+          alertEl.classList.remove('hidden');
+          checkEl.classList.remove('hidden');
+          const diff = amt - Math.max(0, st.availableToday);
+          document.getElementById('borrowMsg').textContent = `Borrows ${fmt(diff)} from future days. Parent approve?`;
+          btnEl.disabled = !checkEl.checked;
+        } else {
+          alertEl.classList.add('hidden');
+          btnEl.disabled = amt <= 0;
+        }
+      }
+
+      function render() {
+        try {
+          const { dailyAllowance, totalDays, currentDay } = state;
+          const kid1Name = state.kids.kid1.name;
+          const kid2Name = state.kids.kid2.name;
+
+          document.getElementById('tabKid1').textContent = kid1Name;
+          document.getElementById('tabKid2').textContent = kid2Name;
+          document.getElementById('dayLabel').textContent = `Trip Day ${currentDay} of ${totalDays}`;
+          document.getElementById('unlockSub').textContent = `${fmt(dailyAllowance * currentDay)} base unlocked so far`;
+
+          ['kid1', 'kid2', 'both'].forEach(t => {
+            document.getElementById('tab' + t.charAt(0).toUpperCase() + t.slice(1))
+              .classList.toggle('active', state.activeTab === t);
+          });
+
+          const view = document.getElementById('mainView');
+          if (state.activeTab === 'both') {
+            view.innerHTML = ['kid1', 'kid2'].map(kKey => {
+              const st = calcStats(kKey);
+              const pct = Math.max(0, Math.min(100, (st.totalRemaining / Math.max(1, st.baseCap + st.bonus)) * 100));
+              return `
+                <div class="card">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong style="font-size:1.05rem;">${esc(state.kids[kKey].name)}</strong>
+                    ${st.bonus > 0 ? `<span class="badge badge-bonus">⭐ +${fmt(st.bonus)} bonus</span>` : ''}
+                  </div>
+                  <div class="hero-grid">
+                    <div class="stat-box">
+                      <div class="stat-label">${st.availableToday < 0 ? 'Borrowed Ahead' : 'Available Today'}</div>
+                      <div class="stat-val ${st.availableToday < 0 ? 'neg' : 'pos'}">${fmt(Math.abs(st.availableToday))}</div>
+                    </div>
+                    <div class="stat-box">
+                      <div class="stat-label">Total Trip Left</div>
+                      <div class="stat-val">${fmt(st.totalRemaining)}</div>
+                    </div>
+                  </div>
+                  <div class="progress-wrap"><div class="progress-fill" style="width:${pct}%"></div></div>
+                </div>`;
+            }).join('') + renderHistory(null);
+            return;
+          }
+
+          const activeKey = state.activeTab;
+          const activeName = state.kids[activeKey].name;
+          const st = calcStats(activeKey);
+          const pct = Math.max(0, Math.min(100, (st.totalRemaining / Math.max(1, st.baseCap + st.bonus)) * 100));
+          const isBonus = state.entryMode === 'bonus';
+
+          view.innerHTML = `
+            <div class="card">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong style="font-size:1.1rem;">${esc(activeName)}'s Wallet</strong>
+                ${st.bonus > 0 ? `<span class="badge badge-bonus">⭐ +${fmt(st.bonus)} earned</span>` : ''}
+              </div>
+              <div class="hero-grid">
+                <div class="stat-box">
+                  <div class="stat-label">${st.availableToday < 0 ? 'Borrowed Ahead' : 'Available Today'}</div>
+                  <div class="stat-val ${st.availableToday < 0 ? 'neg' : 'pos'}">${fmt(Math.abs(st.availableToday))}</div>
+                </div>
+                <div class="stat-box">
+                  <div class="stat-label">Total Trip Left</div>
+                  <div class="stat-val">${fmt(st.totalRemaining)}</div>
+                </div>
+              </div>
+              <div class="progress-wrap"><div class="progress-fill" style="width:${pct}%"></div></div>
+            </div>
+
+            <div class="card">
+              <div class="mode-row">
+                <button class="mode-btn ${!isBonus ? 'spend-active' : ''}" data-action="mode" data-mode="spend">Log Purchase (−)</button>
+                <button class="mode-btn ${isBonus ? 'bonus-active' : ''}" data-action="mode" data-mode="bonus">⭐ Good Behavior (+)</button>
+              </div>
+              <div class="input-row">
+                <input type="number" id="amtInput" placeholder="$0.00" step="0.01" min="0.01" inputmode="decimal" />
+                <input type="text" id="noteInput" placeholder="${isBonus ? 'Reason (e.g. Helped brother)' : 'Item (e.g. Mickey ears)'}" />
+              </div>
+              <div id="borrowAlert" class="borrow-box hidden">
+                <span id="borrowMsg">Exceeds today's balance. Parent approval required:</span>
+                <input type="checkbox" id="borrowCheck" style="width:20px; height:20px;" />
+              </div>
+              <button id="submitBtn" class="submit-btn ${isBonus ? 'bonus' : ''}" data-action="submit-tx">
+                ${isBonus ? `Add Bonus to ${esc(activeName)}` : `Log Purchase for ${esc(activeName)}`}
+              </button>
+            </div>
+            ${renderHistory(activeKey)}
+          `;
+
+          const amtInput = document.getElementById('amtInput');
+          const borrowCheck = document.getElementById('borrowCheck');
+          if (amtInput) amtInput.addEventListener('input', evaluateForm);
+          if (borrowCheck) borrowCheck.addEventListener('change', evaluateForm);
+          evaluateForm();
+        } catch (err) {
+          const view = document.getElementById('mainView');
+          if (view) {
+            view.innerHTML = `<div class="card"><strong>Display Error</strong><p style="color:var(--muted);">${esc(err.message)}</p></div>`;
+          }
+        }
+      }
+
+      function applyJsonText(rawText) {
+        const parsed = JSON.parse(cleanJsonString(rawText));
+        state = normalizeImported(parsed);
+        saveState();
+        document.getElementById('settingsModal').classList.add('hidden');
+        render();
+        toast('Backup imported!');
+      }
+
+      const fileInput = document.getElementById('jsonFileInput');
+      if (fileInput) {
+        fileInput.addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              applyJsonText(reader.result);
+            } catch (err) {
+              toast('File error: ' + err.message);
+            }
+            e.target.value = '';
+          };
+          reader.readAsText(file);
+        });
+      }
+
+      document.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-action]');
+        if (!btn) return;
+        const action = btn.dataset.action;
+
+        if (action === 'tab') { state.activeTab = btn.dataset.tab; saveState(); render(); }
+        if (action === 'mode') { state.entryMode = btn.dataset.mode; saveState(); render(); }
+
+        if (action === 'day-dec' || action === 'day-inc') {
+          const delta = action === 'day-inc' ? 1 : -1;
+          state.currentDay = Math.min(state.totalDays, Math.max(1, state.currentDay + delta));
+          saveState();
+          render();
+          toast('Trip Day ' + state.currentDay);
+        }
+
+        if (action === 'submit-tx') {
+          const amt = parseFloat(document.getElementById('amtInput').value) || 0;
+          const note = document.getElementById('noteInput').value.trim();
+          if (amt <= 0) return;
+          const kKey = state.activeTab;
+          const st = calcStats(kKey);
+          const borrowed = state.entryMode === 'spend' && amt > st.availableToday + 0.001;
+          const now = new Date();
+          state.kids[kKey].transactions.push({
+            id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            type: state.entryMode,
+            amount: amt,
+            note,
+            day: state.currentDay,
+            timeLabel: now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+            borrowed
+          });
+          saveState();
+          render();
+          toast(state.entryMode === 'bonus' ? 'Bonus added!' : 'Purchase logged!');
+        }
+
+        if (action === 'del-tx') {
+          if (!confirm('Delete this entry?')) return;
+          const kKey = btn.dataset.kid;
+          state.kids[kKey].transactions = state.kids[kKey].transactions.filter(t => t.id !== btn.dataset.id);
+          saveState();
+          render();
+          toast('Entry deleted');
+        }
+
+        if (action === 'open-settings') {
+          document.getElementById('setKid1').value = state.kids.kid1.name;
+          document.getElementById('setKid2').value = state.kids.kid2.name;
+          document.getElementById('setDaily').value = state.dailyAllowance;
+          document.getElementById('setDays').value = state.totalDays;
+          document.getElementById('setCurrDay').value = state.currentDay;
+          document.getElementById('backupBox').value = '';
+          document.getElementById('settingsModal').classList.remove('hidden');
+        }
+
+        if (action === 'close-settings') {
+          document.getElementById('settingsModal').classList.add('hidden');
+        }
+
+        if (action === 'save-settings') {
+          state.kids.kid1.name = document.getElementById('setKid1').value.trim() || 'Sophia';
+          state.kids.kid2.name = document.getElementById('setKid2').value.trim() || 'Carter';
+          state.dailyAllowance = Math.max(1, Number(document.getElementById('setDaily').value) || 25);
+          state.totalDays = Math.max(1, Number(document.getElementById('setDays').value) || 6);
+          state.currentDay = Math.min(state.totalDays, Math.max(1, Number(document.getElementById('setCurrDay').value) || 1));
+          saveState();
+          document.getElementById('settingsModal').classList.add('hidden');
+          render();
+          toast('Settings saved');
+        }
+
+        if (action === 'export-json') {
+          document.getElementById('backupBox').value = JSON.stringify({
+            dailyAllowance: state.dailyAllowance,
+            totalDays: state.totalDays,
+            currentDay: state.currentDay,
+            activeTab: state.activeTab,
+            kids: state.kids
+          }, null, 2);
+          toast('Backup JSON ready to copy');
+        }
+
+        if (action === 'import-json') {
+          try {
+            applyJsonText(document.getElementById('backupBox').value);
+          } catch (err) {
+            toast('Invalid JSON: ' + err.message);
+          }
+        }
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>
