@@ -2,7 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Disney Allowance" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230f172a'/><text y='.9em' x='50%' text-anchor='middle' font-size='70'>🏰</text></svg>" />
   <title>Disney Allowance Tracker</title>
   <style>
     :root {
@@ -13,6 +18,7 @@
       --muted: #94a3b8;
       --accent: #38bdf8;
       --green: #22c55e;
+      --purple: #a78bfa;
       --amber: #f59e0b;
       --red: #f87171;
       --border: #334155;
@@ -23,7 +29,7 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      padding: 14px 14px 56px;
+      padding: 14px 14px 72px;
       max-width: 520px;
       margin-inline: auto;
     }
@@ -33,20 +39,27 @@
       margin-bottom: 12px;
     }
     .title { font-size: 1.15rem; font-weight: 800; letter-spacing: -0.01em; }
-    .subtitle { font-size: 0.74rem; color: var(--muted); }
+    .subtitle { font-size: 0.74rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+    .dot {
+      width: 7px; height: 7px; border-radius: 999px; display: inline-block; background: var(--muted);
+    }
+    .dot.live { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    .dot.warn { background: var(--amber); }
+    .dot.err { background: var(--red); }
     .icon-btn {
       background: var(--card); border: 1px solid var(--border); color: var(--text);
       border-radius: 10px; padding: 8px 10px; font-size: 0.82rem; font-weight: 600;
+      min-height: 36px;
     }
     .day-bar {
       background: var(--card); border: 1px solid var(--border); border-radius: 14px;
       padding: 10px 14px; display: flex; align-items: center; justify-content: space-between;
       margin-bottom: 12px;
     }
-    .day-controls { display: flex; align-items: center; gap: 10px; }
+    .day-controls { display: flex; align-items: center; gap: 8px; }
     .step-btn {
-      width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--border);
-      background: var(--card-2); color: var(--text); font-size: 1.1rem; font-weight: 700;
+      width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--card-2); color: var(--text); font-size: 1.15rem; font-weight: 700;
     }
     .tabs {
       display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;
@@ -55,36 +68,51 @@
     }
     .tab {
       border: none; background: transparent; color: var(--muted);
-      padding: 9px 6px; border-radius: 9px; font-weight: 700; font-size: 0.9rem;
+      padding: 10px 6px; border-radius: 9px; font-weight: 700; font-size: 0.9rem;
     }
     .tab.active { background: var(--accent); color: #082f49; }
     .card {
       background: var(--card); border: 1px solid var(--border); border-radius: 16px;
       padding: 14px; margin-bottom: 12px;
     }
+    .kid-hero {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(34, 197, 94, 0.12));
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 14px; padding: 14px; margin-bottom: 10px; text-align: center;
+    }
+    .kid-hero.borrowed {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(248, 113, 113, 0.12));
+      border-color: rgba(245, 158, 11, 0.45);
+    }
+    .kid-hero-label { font-size: 0.82rem; color: var(--muted); font-weight: 600; }
+    .kid-hero-val { font-size: 2rem; font-weight: 900; margin: 2px 0; letter-spacing: -0.02em; }
     .hero-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
     .stat-box {
       background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
     }
     .stat-label { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .stat-val { font-size: 1.45rem; font-weight: 800; margin-top: 2px; }
+    .stat-val { font-size: 1.4rem; font-weight: 800; margin-top: 2px; }
     .stat-val.pos { color: var(--green); }
     .stat-val.neg { color: var(--amber); }
     .progress-wrap {
-      height: 8px; background: var(--bg); border-radius: 999px; overflow: hidden; margin-top: 10px;
+      height: 9px; background: var(--bg); border-radius: 999px; overflow: hidden; margin-top: 10px;
     }
-    .progress-fill { height: 100%; background: var(--accent); transition: width 0.25s ease; }
+    .progress-fill { height: 100%; background: var(--green); transition: width 0.3s ease, background 0.3s ease; }
+    .progress-fill.mid { background: var(--amber); }
+    .progress-fill.low { background: var(--red); }
     .mode-row {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px;
+      display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 10px;
     }
+    .mode-row.two-col { grid-template-columns: 1fr 1fr; }
     .mode-btn {
-      padding: 10px; border-radius: 10px; border: 1px solid var(--border);
-      background: var(--bg); color: var(--muted); font-weight: 700; font-size: 0.85rem;
+      padding: 10px 6px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--muted); font-weight: 700; font-size: 0.8rem;
     }
     .mode-btn.spend-active { background: rgba(56, 189, 248, 0.16); border-color: var(--accent); color: var(--accent); }
     .mode-btn.bonus-active { background: rgba(34, 197, 94, 0.16); border-color: var(--green); color: var(--green); }
+    .mode-btn.gift-active { background: rgba(167, 139, 250, 0.16); border-color: var(--purple); color: var(--purple); }
     .input-row { display: grid; grid-template-columns: 115px 1fr; gap: 8px; margin-bottom: 10px; }
-    input[type="number"], input[type="text"], input[type="password"], select, textarea {
+    input[type="number"], input[type="text"], input[type="password"], input[type="date"], select, textarea {
       width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text);
       border-radius: 10px; padding: 11px 12px; font-size: 0.96rem; font-family: inherit;
     }
@@ -92,7 +120,7 @@
       background: rgba(245, 158, 11, 0.14); border: 1px solid var(--amber);
       border-radius: 12px; padding: 10px 12px; margin-bottom: 10px;
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      font-size: 0.83rem; color: #fde68a;
+      font-size: 0.82rem; color: #fde68a; line-height: 1.35;
     }
     .hidden { display: none !important; }
     .submit-btn {
@@ -100,6 +128,7 @@
       background: var(--accent); color: #082f49; font-size: 0.98rem; font-weight: 800;
     }
     .submit-btn.bonus { background: var(--green); color: #052e16; }
+    .submit-btn.gift { background: var(--purple); color: #2e1065; }
     .submit-btn:disabled { opacity: 0.45; cursor: not-allowed; }
     .secondary-btn {
       display: block; text-align: center; width: 100%; padding: 10px; border-radius: 10px;
@@ -107,19 +136,22 @@
       font-size: 0.86rem; font-weight: 700; margin-top: 6px;
     }
     .tx-item {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
       padding: 10px 0; border-bottom: 1px solid var(--border);
     }
     .tx-item:last-child { border-bottom: none; }
     .badge {
       display: inline-block; font-size: 0.7rem; font-weight: 700; padding: 2px 7px;
-      border-radius: 6px; margin-left: 6px;
+      border-radius: 6px; margin-left: 5px;
     }
     .badge-borrow { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
     .badge-bonus { background: rgba(34, 197, 94, 0.2); color: #86efac; }
-    .del-btn {
+    .badge-gift { background: rgba(167, 139, 250, 0.2); color: #ddd6fe; }
+    .tx-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .mini-btn {
       background: transparent; border: 1px solid var(--border); color: var(--muted);
-      border-radius: 8px; padding: 5px 8px; font-size: 0.75rem;
+      border-radius: 8px; min-width: 36px; min-height: 36px; padding: 4px 8px;
+      font-size: 0.85rem; display: inline-flex; align-items: center; justify-content: center;
     }
     .modal-backdrop {
       position: fixed; inset: 0; background: rgba(2, 6, 23, 0.88);
@@ -136,7 +168,39 @@
     .toast {
       position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
       background: #0f172a; border: 1px solid var(--accent); color: var(--text);
-      padding: 9px 14px; border-radius: 999px; font-size: 0.82rem; font-weight: 600; z-index: 60;
+      padding: 10px 14px; border-radius: 999px; font-size: 0.84rem; font-weight: 600; z-index: 60;
+      display: flex; align-items: center; gap: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+      max-width: 92vw;
+    }
+    .toast-undo {
+      background: var(--accent); color: #082f49; border: none; border-radius: 999px;
+      padding: 4px 10px; font-size: 0.78rem; font-weight: 800;
+    }
+    details.summary-card summary {
+      cursor: pointer; font-weight: 700; font-size: 0.92rem; list-style: none;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    details.summary-card summary::-webkit-details-marker { display: none; }
+    .summary-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px;
+    }
+    .day-row {
+      display: flex; justify-content: space-between; font-size: 0.82rem;
+      padding: 5px 0; border-bottom: 1px solid var(--border);
+    }
+    .day-row:last-child { border-bottom: none; }
+    @keyframes bonusPop {
+      0% { transform: scale(0.85); opacity: 0; }
+      20% { transform: scale(1.06); opacity: 1; }
+      80% { transform: scale(1); opacity: 1; }
+      100% { transform: scale(0.95); opacity: 0; }
+    }
+    .bonus-banner {
+      position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+      background: linear-gradient(135deg, #16a34a, #22c55e); color: #052e16;
+      padding: 12px 20px; border-radius: 999px; font-weight: 900; font-size: 0.95rem;
+      z-index: 70; box-shadow: 0 10px 30px rgba(34, 197, 94, 0.45);
+      animation: bonusPop 2.8s ease forwards; pointer-events: none;
     }
   </style>
 </head>
@@ -145,7 +209,7 @@
     <div class="topbar">
       <div>
         <div class="title">🏰 Disney Allowance</div>
-        <div class="subtitle" id="syncStatus">Locked</div>
+        <div class="subtitle"><span id="syncDot" class="dot"></span><span id="syncStatus">Locked</span></div>
       </div>
       <div style="display:flex; gap:6px;">
         <button class="icon-btn" data-action="sync-now">↻ Sync</button>
@@ -160,8 +224,8 @@
         <div style="font-size:0.75rem; color:var(--muted);" id="unlockSub">$25.00 base unlocked so far</div>
       </div>
       <div class="day-controls" id="dayControls">
-        <button class="step-btn" data-action="day-dec">−</button>
-        <button class="step-btn" data-action="day-inc">+</button>
+        <button class="step-btn" data-action="day-dec" aria-label="Previous day">−</button>
+        <button class="step-btn" data-action="day-inc" aria-label="Next day">+</button>
       </div>
     </div>
 
@@ -184,36 +248,38 @@
         </div>
       </div>
 
-      <div class="mode-row">
-        <button class="mode-btn spend-active" id="gateTabJoin" data-action="gate-tab" data-mode="join">Join Existing Room</button>
-        <button class="mode-btn" id="gateTabCreate" data-action="gate-tab" data-mode="create">Create New Room</button>
+      <div class="mode-row two-col">
+        <button type="button" class="mode-btn spend-active" id="gateTabJoin" data-action="gate-tab" data-mode="join">Join Existing Room</button>
+        <button type="button" class="mode-btn" id="gateTabCreate" data-action="gate-tab" data-mode="create">Create New Room</button>
       </div>
 
-      <div class="field">
-        <label>Room ID</label>
-        <input type="text" id="gateRoomId" placeholder="e.g. LANIER6" autocomplete="off" />
-      </div>
-
-      <div id="joinFields">
+      <form id="authForm">
         <div class="field">
-          <label>Password (Adult or Kid)</label>
-          <input type="password" id="gatePassword" placeholder="Enter Adult or Kid password" />
+          <label for="gateRoomId">Room ID</label>
+          <input type="text" id="gateRoomId" placeholder="e.g. LANIER6" autocomplete="off" required />
         </div>
-      </div>
 
-      <div id="createFields" class="hidden">
-        <div class="field">
-          <label>Adult Password (required — full edit &amp; settings)</label>
-          <input type="password" id="createAdultPass" placeholder="Set Adult password (min 4 chars)" />
+        <div id="joinFields">
+          <div class="field">
+            <label for="gatePassword">Password (Adult or Kid)</label>
+            <input type="password" id="gatePassword" placeholder="Enter Adult or Kid password" />
+          </div>
         </div>
-        <div class="field">
-          <label>Kid Password (required — read-only view for kids)</label>
-          <input type="password" id="createKidPass" placeholder="Set Kid password (min 4 chars)" />
-        </div>
-      </div>
 
-      <div id="gateError" class="err-text hidden"></div>
-      <button id="gateSubmitBtn" class="submit-btn" data-action="gate-submit">Unlock Room</button>
+        <div id="createFields" class="hidden">
+          <div class="field">
+            <label for="createAdultPass">Adult Password (required — full edit &amp; settings)</label>
+            <input type="password" id="createAdultPass" placeholder="Set Adult password (min 4 chars)" />
+          </div>
+          <div class="field">
+            <label for="createKidPass">Kid Password (required — read-only view for kids)</label>
+            <input type="password" id="createKidPass" placeholder="Set Kid password (min 4 chars)" />
+          </div>
+        </div>
+
+        <div id="gateError" class="err-text hidden"></div>
+        <button type="submit" id="gateSubmitBtn" class="submit-btn">Unlock Room</button>
+      </form>
     </div>
   </div>
 
@@ -225,22 +291,31 @@
         <button class="icon-btn" data-action="close-settings">✕</button>
       </div>
 
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-        <div class="field"><label>Child 1 Name</label><input type="text" id="setKid1" /></div>
-        <div class="field"><label>Child 2 Name</label><input type="text" id="setKid2" /></div>
-      </div>
-      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
-        <div class="field"><label>Daily ($)</label><input type="number" id="setDaily" step="1" /></div>
-        <div class="field"><label>Total Days</label><input type="number" id="setDays" step="1" /></div>
-        <div class="field"><label>Current Day</label><input type="number" id="setCurrDay" step="1" /></div>
-      </div>
+      <form id="settingsForm">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div class="field"><label>Child 1 Name</label><input type="text" id="setKid1" /></div>
+          <div class="field"><label>Child 2 Name</label><input type="text" id="setKid2" /></div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+          <div class="field"><label>Daily ($)</label><input type="number" id="setDaily" step="1" min="1" /></div>
+          <div class="field"><label>Total Days</label><input type="number" id="setDays" step="1" min="1" /></div>
+          <div class="field"><label>Current Day</label><input type="number" id="setCurrDay" step="1" min="1" /></div>
+        </div>
 
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:4px;">
-        <div class="field"><label>New Adult Password (optional)</label><input type="password" id="setNewAdultPass" placeholder="Leave blank to keep" /></div>
-        <div class="field"><label>New Kid Password (optional)</label><input type="password" id="setNewKidPass" placeholder="Leave blank to keep" /></div>
-      </div>
+        <div class="field">
+          <label>Trip Start Date (optional — auto-advances Trip Day each morning)</label>
+          <input type="date" id="setStartDate" />
+        </div>
 
-      <button class="submit-btn" data-action="save-settings">Save &amp; Sync</button>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:4px;">
+          <div class="field"><label>New Adult Password (optional)</label><input type="password" id="setNewAdultPass" placeholder="Leave blank to keep" /></div>
+          <div class="field"><label>New Kid Password (optional)</label><input type="password" id="setNewKidPass" placeholder="Leave blank to keep" /></div>
+        </div>
+
+        <button type="submit" class="submit-btn">Save &amp; Sync</button>
+      </form>
+
+      <button type="button" class="secondary-btn" data-action="copy-invite" style="margin-top:10px;">🔗 Copy Room Invite Link</button>
 
       <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
         <label style="display:block; font-size:0.78rem; color:var(--muted); margin-bottom:6px;">Backup / Restore JSON</label>
@@ -248,10 +323,47 @@
         <input type="file" id="jsonFileInput" accept=".json,.txt,application/json,text/plain" class="hidden" />
         <textarea id="backupBox" rows="3" style="margin-top:8px;" placeholder="Or paste JSON backup text here and tap Import JSON..."></textarea>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-          <button class="secondary-btn" data-action="export-json">Export JSON</button>
-          <button class="secondary-btn" data-action="import-json">Import JSON</button>
+          <button type="button" class="secondary-btn" data-action="export-json">Export JSON</button>
+          <button type="button" class="secondary-btn" data-action="import-json">Import JSON</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Edit Transaction Modal -->
+  <div id="editTxModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <strong style="font-size:1.05rem;">Edit Entry</strong>
+        <button class="icon-btn" data-action="close-edit-tx">✕</button>
+      </div>
+      <form id="editTxForm">
+        <input type="hidden" id="editTxKid" />
+        <input type="hidden" id="editTxId" />
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div class="field">
+            <label>Type</label>
+            <select id="editTxType">
+              <option value="spend">Purchase (−)</option>
+              <option value="bonus">⭐ Bonus (+)</option>
+              <option value="gift">🎁 Gift / Cash (+)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Trip Day</label>
+            <input type="number" id="editTxDay" min="1" step="1" required />
+          </div>
+        </div>
+        <div class="field">
+          <label>Amount ($)</label>
+          <input type="number" id="editTxAmt" step="0.01" min="0.01" inputmode="decimal" required />
+        </div>
+        <div class="field">
+          <label>Note</label>
+          <input type="text" id="editTxNote" placeholder="Item or reason" />
+        </div>
+        <button type="submit" class="submit-btn">Save Changes</button>
+      </form>
     </div>
   </div>
 
@@ -260,23 +372,133 @@
   <script>
     (function () {
       const DB_URL = 'https://disney-allowance-default-rtdb.firebaseio.com';
-      const SESSION_KEY = 'disney_allowance_locked_session_v1';
+      const SESSION_KEY = 'disney_allowance_session_v2';
+      const LEGACY_SESSION_KEY = 'disney_allowance_locked_session_v1';
+      const QUEUE_KEY = 'disney_allowance_pending_queue_v1';
+      const UI_KEY = 'disney_allowance_ui_v1';
 
       let gateMode = 'join';
       let session = null; // { roomId, role: 'adult' | 'kid', auth, tracker }
+      let uiState = { activeTab: 'kid1', entryMode: 'spend' };
+      let sseSource = null;
+      let isFlushing = false;
+      let lastUndo = null;
+      let knownBonusIds = new Set();
+
+      const toCents = (n) => Math.round((Number(n) || 0) * 100);
+      const fromCents = (c) => c / 100;
+      const fmt = (n) => '$' + Number(n || 0).toFixed(2);
+      const esc = (s) => String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+      function todayLocalStr() {
+        const d = new Date();
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+
+      function computeAutoDay(startDateStr, totalDays) {
+        if (!startDateStr) return null;
+        const parts = startDateStr.split('-').map(Number);
+        if (parts.length !== 3) return null;
+        const start = new Date(parts[0], parts[1] - 1, parts[2]);
+        const now = new Date();
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const diff = Math.floor((today - start) / 86400000) + 1;
+        return Math.min(totalDays, Math.max(1, diff));
+      }
+
+      function applyAutoDayIfNeeded(tracker) {
+        if (!tracker.tripStartDate) return false;
+        const today = todayLocalStr();
+        if (tracker.dayOverrideDate === today) return false;
+        const autoDay = computeAutoDay(tracker.tripStartDate, tracker.totalDays);
+        if (autoDay && autoDay !== tracker.currentDay) {
+          tracker.currentDay = autoDay;
+          return true;
+        }
+        return false;
+      }
 
       function makeBlankTracker() {
         return {
           dailyAllowance: 25,
           totalDays: 6,
           currentDay: 1,
-          activeTab: 'kid1',
-          entryMode: 'spend',
+          tripStartDate: '',
+          dayOverrideDate: '',
           kids: {
             kid1: { id: 'kid1', name: 'Sophia', transactions: [] },
             kid2: { id: 'kid2', name: 'Carter', transactions: [] }
           }
         };
+      }
+
+      function normalizeTx(t, fallbackDay) {
+        const validTypes = ['spend', 'bonus', 'gift'];
+        return {
+          id: t.id || ('tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
+          type: validTypes.includes(t.type) ? t.type : 'spend',
+          amount: Number(t.amount) || 0,
+          note: t.note || '',
+          day: Number(t.day) || fallbackDay || 1,
+          timeLabel: t.timeLabel || t.timestamp || '',
+          createdAt: Number(t.createdAt) || 0,
+          borrowed: Boolean(t.borrowed)
+        };
+      }
+
+      function normalizeTracker(parsed) {
+        if (parsed && parsed.kids && parsed.kids.kid1 && parsed.kids.kid2) {
+          const curDay = Number(parsed.currentDay) || 1;
+          return {
+            dailyAllowance: Number(parsed.dailyAllowance) || 25,
+            totalDays: Number(parsed.totalDays) || 6,
+            currentDay: curDay,
+            tripStartDate: parsed.tripStartDate || '',
+            dayOverrideDate: parsed.dayOverrideDate || '',
+            kids: {
+              kid1: {
+                id: 'kid1',
+                name: parsed.kids.kid1.name || 'Sophia',
+                transactions: Array.isArray(parsed.kids.kid1.transactions)
+                  ? parsed.kids.kid1.transactions.map(t => normalizeTx(t, curDay))
+                  : []
+              },
+              kid2: {
+                id: 'kid2',
+                name: parsed.kids.kid2.name || 'Carter',
+                transactions: Array.isArray(parsed.kids.kid2.transactions)
+                  ? parsed.kids.kid2.transactions.map(t => normalizeTx(t, curDay))
+                  : []
+              }
+            }
+          };
+        }
+        if (parsed && parsed.settings && Array.isArray(parsed.transactions)) {
+          const k1Name = parsed.settings.kid1 || 'Sophia';
+          const k2Name = parsed.settings.kid2 || 'Carter';
+          const curDay = Number(parsed.settings.currentDay) || 1;
+          const k1Tx = [], k2Tx = [];
+          [...parsed.transactions].reverse().forEach(t => {
+            const item = normalizeTx(t, curDay);
+            if (t.kid === k2Name) k2Tx.push(item);
+            else k1Tx.push(item);
+          });
+          return {
+            dailyAllowance: Number(parsed.settings.dailyAllowance) || 25,
+            totalDays: Number(parsed.settings.totalDays) || 6,
+            currentDay: curDay,
+            tripStartDate: '',
+            dayOverrideDate: '',
+            kids: {
+              kid1: { id: 'kid1', name: k1Name, transactions: k1Tx },
+              kid2: { id: 'kid2', name: k2Name, transactions: k2Tx }
+            }
+          };
+        }
+        throw new Error('Unrecognized backup structure');
       }
 
       function normalizeRoomId(raw) {
@@ -308,72 +530,276 @@
           .trim();
       }
 
-      function normalizeTracker(parsed) {
-        if (parsed && parsed.kids && parsed.kids.kid1 && parsed.kids.kid2) {
-          return {
-            dailyAllowance: Number(parsed.dailyAllowance) || 25,
-            totalDays: Number(parsed.totalDays) || 6,
-            currentDay: Number(parsed.currentDay) || 1,
-            activeTab: parsed.activeTab || 'kid1',
-            entryMode: parsed.entryMode || 'spend',
-            kids: {
-              kid1: {
-                id: 'kid1',
-                name: parsed.kids.kid1.name || 'Sophia',
-                transactions: Array.isArray(parsed.kids.kid1.transactions) ? parsed.kids.kid1.transactions : []
-              },
-              kid2: {
-                id: 'kid2',
-                name: parsed.kids.kid2.name || 'Carter',
-                transactions: Array.isArray(parsed.kids.kid2.transactions) ? parsed.kids.kid2.transactions : []
-              }
-            }
-          };
-        }
-        if (parsed && parsed.settings && Array.isArray(parsed.transactions)) {
-          const k1Name = parsed.settings.kid1 || 'Sophia';
-          const k2Name = parsed.settings.kid2 || 'Carter';
-          const k1Tx = [], k2Tx = [];
-          [...parsed.transactions].reverse().forEach(t => {
-            const item = {
-              id: t.id || ('tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
-              type: t.type === 'bonus' ? 'bonus' : 'spend',
-              amount: Number(t.amount) || 0,
-              note: t.note || '',
-              day: Number(t.day) || Number(parsed.settings.currentDay) || 1,
-              timeLabel: t.timeLabel || t.timestamp || '',
-              borrowed: Boolean(t.borrowed)
-            };
-            if (t.kid === k2Name) k2Tx.push(item);
-            else k1Tx.push(item);
-          });
-          return {
-            dailyAllowance: Number(parsed.settings.dailyAllowance) || 25,
-            totalDays: Number(parsed.settings.totalDays) || 6,
-            currentDay: Number(parsed.settings.currentDay) || 1,
-            activeTab: 'kid1',
-            entryMode: 'spend',
-            kids: {
-              kid1: { id: 'kid1', name: k1Name, transactions: k1Tx },
-              kid2: { id: 'kid2', name: k2Name, transactions: k2Tx }
-            }
-          };
-        }
-        throw new Error('Unrecognized backup structure');
+      function saveUiState() {
+        try { localStorage.setItem(UI_KEY, JSON.stringify(uiState)); } catch (_) {}
+      }
+
+      function loadUiState() {
+        try {
+          const raw = localStorage.getItem(UI_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed.activeTab) uiState.activeTab = parsed.activeTab;
+            if (parsed.entryMode) uiState.entryMode = parsed.entryMode;
+          }
+        } catch (_) {}
       }
 
       function saveSession() {
         try {
-          if (session) sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
-          else sessionStorage.removeItem(SESSION_KEY);
+          if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+          else localStorage.removeItem(SESSION_KEY);
         } catch (_) {}
       }
 
+      function getQueue() {
+        try {
+          const raw = localStorage.getItem(QUEUE_KEY);
+          return raw ? JSON.parse(raw) : [];
+        } catch (_) { return []; }
+      }
+
+      function setQueue(q) {
+        try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); } catch (_) {}
+      }
+
+      function setStatus(text, dotClass) {
+        const el = document.getElementById('syncStatus');
+        const dot = document.getElementById('syncDot');
+        if (el) el.textContent = text;
+        if (dot) dot.className = 'dot ' + (dotClass || '');
+      }
+
+      function toast(msg, undoAction) {
+        const el = document.getElementById('toast');
+        if (!el) return;
+        clearTimeout(window._toastTimer);
+        if (undoAction) {
+          lastUndo = undoAction;
+          el.innerHTML = `<span>${esc(msg)}</span><button class="toast-undo" data-action="undo-delete">Undo</button>`;
+          window._toastTimer = setTimeout(() => { el.classList.add('hidden'); lastUndo = null; }, 5000);
+        } else {
+          lastUndo = null;
+          el.textContent = msg;
+          window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+        }
+        el.classList.remove('hidden');
+      }
+
+      function triggerBonusCelebration(kidName, amount) {
+        const el = document.createElement('div');
+        el.className = 'bonus-banner';
+        el.textContent = `⭐ ${kidName} earned +${fmt(amount)} bonus!`;
+        document.body.appendChild(el);
+        setTimeout(() => el.remove(), 2900);
+      }
+
+      function snapshotBonusIds(tracker) {
+        const ids = new Set();
+        ['kid1', 'kid2'].forEach(k => {
+          (tracker.kids[k]?.transactions || []).forEach(t => {
+            if (t.type === 'bonus') ids.add(t.id);
+          });
+        });
+        return ids;
+      }
+
+      function applyMutationToState(state, mut) {
+        const tracker = state.tracker;
+        if (mut.type === 'ADD_TX') {
+          const list = tracker.kids[mut.kidKey].transactions;
+          if (!list.some(t => t.id === mut.tx.id)) list.push(mut.tx);
+        } else if (mut.type === 'ADD_SPLIT_TX') {
+          if (!tracker.kids.kid1.transactions.some(t => t.id === mut.tx1.id)) tracker.kids.kid1.transactions.push(mut.tx1);
+          if (!tracker.kids.kid2.transactions.some(t => t.id === mut.tx2.id)) tracker.kids.kid2.transactions.push(mut.tx2);
+        } else if (mut.type === 'EDIT_TX') {
+          const list = tracker.kids[mut.kidKey].transactions;
+          const idx = list.findIndex(t => t.id === mut.txId);
+          if (idx !== -1) list[idx] = { ...list[idx], ...mut.updates };
+        } else if (mut.type === 'DELETE_TX') {
+          tracker.kids[mut.kidKey].transactions = tracker.kids[mut.kidKey].transactions.filter(t => t.id !== mut.txId);
+        } else if (mut.type === 'RESTORE_TX') {
+          const list = tracker.kids[mut.kidKey].transactions;
+          if (!list.some(t => t.id === mut.tx.id)) list.push(mut.tx);
+        } else if (mut.type === 'SET_DAY') {
+          tracker.currentDay = mut.currentDay;
+          tracker.dayOverrideDate = mut.dayOverrideDate || '';
+        } else if (mut.type === 'UPDATE_SETTINGS') {
+          tracker.kids.kid1.name = mut.settings.kid1Name;
+          tracker.kids.kid2.name = mut.settings.kid2Name;
+          tracker.dailyAllowance = mut.settings.dailyAllowance;
+          tracker.totalDays = mut.settings.totalDays;
+          tracker.currentDay = mut.settings.currentDay;
+          tracker.tripStartDate = mut.settings.tripStartDate;
+          tracker.dayOverrideDate = mut.settings.dayOverrideDate;
+          if (mut.auth) state.auth = mut.auth;
+        } else if (mut.type === 'IMPORT_TRACKER') {
+          state.tracker = normalizeTracker(mut.tracker);
+        }
+      }
+
+      async function enqueueMutation(mut) {
+        if (!session || session.role !== 'adult') return;
+        applyMutationToState(session, mut);
+        saveSession();
+        render();
+
+        const q = getQueue();
+        q.push({ roomId: session.roomId, mut });
+        setQueue(q);
+        await flushQueue();
+      }
+
+      async function flushQueue() {
+        if (!session || session.role !== 'adult' || isFlushing) return;
+        const allQ = getQueue();
+        const roomQ = allQ.filter(item => item.roomId === session.roomId);
+        if (!roomQ.length) return;
+
+        isFlushing = true;
+        setStatus(`Saving ${session.roomId}...`, 'warn');
+        try {
+          const getRes = await fetch(roomUrl(session.roomId), { cache: 'no-store' });
+          if (!getRes.ok) throw new Error('HTTP ' + getRes.status);
+          const remote = await getRes.json();
+          if (!remote || !remote.auth) throw new Error('Room missing');
+
+          const merged = {
+            auth: remote.auth,
+            tracker: normalizeTracker(remote.tracker || makeBlankTracker())
+          };
+          roomQ.forEach(item => applyMutationToState(merged, item.mut));
+
+          const putRes = await fetch(roomUrl(session.roomId), {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              updatedAt: Date.now(),
+              auth: merged.auth,
+              tracker: merged.tracker
+            })
+          });
+          if (!putRes.ok) throw new Error('HTTP ' + putRes.status);
+
+          // Remove flushed items
+          const remaining = getQueue().slice(allQ.length);
+          setQueue(remaining);
+
+          session.auth = merged.auth;
+          session.tracker = merged.tracker;
+          saveSession();
+          render();
+          setStatus(`Room ${session.roomId} • Adult View (Live)`, 'live');
+        } catch (_) {
+          const pendingCount = getQueue().filter(i => i.roomId === session.roomId).length;
+          setStatus(`Room ${session.roomId} • Offline (${pendingCount} queued)`, 'warn');
+        } finally {
+          isFlushing = false;
+        }
+      }
+
+      function stopRealtimeSync() {
+        if (sseSource) {
+          sseSource.close();
+          sseSource = null;
+        }
+      }
+
+      function startRealtimeSync() {
+        stopRealtimeSync();
+        if (!session || typeof EventSource === 'undefined') return;
+        try {
+          sseSource = new EventSource(roomUrl(session.roomId));
+          const handleRemoteData = (data) => {
+            if (!session || !data || !data.auth) return;
+            const prevBonus = knownBonusIds;
+            const incomingTracker = normalizeTracker(data.tracker || makeBlankTracker());
+            applyAutoDayIfNeeded(incomingTracker);
+
+            // Re-apply any unsynced local mutations on top of remote data
+            const pending = getQueue().filter(i => i.roomId === session.roomId);
+            const merged = { auth: data.auth, tracker: incomingTracker };
+            pending.forEach(item => applyMutationToState(merged, item.mut));
+
+            // Check for newly arrived bonuses in Kid View
+            if (session.role === 'kid') {
+              ['kid1', 'kid2'].forEach(k => {
+                (merged.tracker.kids[k]?.transactions || []).forEach(t => {
+                  if (t.type === 'bonus' && !prevBonus.has(t.id)) {
+                    triggerBonusCelebration(merged.tracker.kids[k].name, t.amount);
+                  }
+                });
+              });
+            }
+            knownBonusIds = snapshotBonusIds(merged.tracker);
+
+            session.auth = merged.auth;
+            session.tracker = merged.tracker;
+            saveSession();
+            render();
+            const roleLabel = session.role === 'adult' ? 'Adult View' : 'Kid View';
+            if (pending.length) {
+              setStatus(`Room ${session.roomId} • Offline (${pending.length} queued)`, 'warn');
+            } else {
+              setStatus(`Room ${session.roomId} • ${roleLabel} (Live)`, 'live');
+            }
+          };
+
+          sseSource.addEventListener('put', (e) => {
+            try {
+              const payload = JSON.parse(e.data);
+              if (payload.path === '/' && payload.data) handleRemoteData(payload.data);
+              else pullTrackerFromCloud(false);
+            } catch (_) {}
+          });
+
+          sseSource.addEventListener('patch', () => {
+            pullTrackerFromCloud(false);
+          });
+
+          sseSource.onerror = () => {
+            if (session) {
+              setStatus(`Room ${session.roomId} • Reconnecting...`, 'warn');
+            }
+          };
+        } catch (_) {}
+      }
+
+      async function pullTrackerFromCloud(showMsg) {
+        if (!session) return;
+        setStatus(`Syncing ${session.roomId}...`, 'warn');
+        try {
+          if (session.role === 'adult') await flushQueue();
+          const res = await fetch(roomUrl(session.roomId), { cache: 'no-store' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          if (!data || !data.auth) {
+            lockApp(session.roomId);
+            return;
+          }
+          const incomingTracker = normalizeTracker(data.tracker || makeBlankTracker());
+          applyAutoDayIfNeeded(incomingTracker);
+          session.auth = data.auth;
+          session.tracker = incomingTracker;
+          knownBonusIds = snapshotBonusIds(session.tracker);
+          saveSession();
+          render();
+          const roleLabel = session.role === 'adult' ? 'Adult View' : 'Kid View';
+          setStatus(`Room ${session.roomId} • ${roleLabel} (Live)`, 'live');
+          if (showMsg) toast('Synced room ' + session.roomId);
+        } catch (_) {
+          setStatus(`Room ${session.roomId} • Offline cache`, 'err');
+          if (showMsg) toast('Could not reach database');
+        }
+      }
+
       function lockApp(prefillRoom) {
+        stopRealtimeSync();
         session = null;
         saveSession();
         document.getElementById('appShell').classList.add('hidden');
         document.getElementById('settingsModal').classList.add('hidden');
+        document.getElementById('editTxModal').classList.add('hidden');
         document.getElementById('authGate').classList.remove('hidden');
         document.getElementById('gatePassword').value = '';
         document.getElementById('createAdultPass').value = '';
@@ -392,25 +818,22 @@
         const res = await fetch(roomUrl(roomId), { cache: 'no-store' });
         if (!res.ok) throw new Error('Could not reach database (HTTP ' + res.status + ')');
         const data = await res.json();
-        if (!data || !data.auth || !data.auth.salt) {
+        if (!data || !data.auth || (!data.auth.salt && !data.auth.adultSalt)) {
           throw new Error('Room not found. Switch to "Create New Room" to start one.');
         }
 
-        const hash = await hashSecret(data.auth.salt, password);
+        const adultSalt = data.auth.adultSalt || data.auth.salt;
+        const kidSalt = data.auth.kidSalt || data.auth.salt;
         let role = null;
-        if (data.auth.adultHash && hash === data.auth.adultHash) role = 'adult';
-        else if (data.auth.kidHash && hash === data.auth.kidHash) role = 'kid';
+        if (data.auth.adultHash && (await hashSecret(adultSalt, password)) === data.auth.adultHash) role = 'adult';
+        else if (data.auth.kidHash && (await hashSecret(kidSalt, password)) === data.auth.kidHash) role = 'kid';
 
-        if (!role) {
-          throw new Error('Incorrect password for room ' + roomId);
-        }
+        if (!role) throw new Error('Incorrect password for room ' + roomId);
 
-        session = {
-          roomId,
-          role,
-          auth: data.auth,
-          tracker: normalizeTracker(data.tracker || makeBlankTracker())
-        };
+        const tracker = normalizeTracker(data.tracker || makeBlankTracker());
+        applyAutoDayIfNeeded(tracker);
+        session = { roomId, role, auth: data.auth, tracker };
+        knownBonusIds = snapshotBonusIds(tracker);
         saveSession();
         enterUnlockedApp();
         toast(`Unlocked ${roomId} (${role === 'adult' ? 'Adult View' : 'Kid View'})`);
@@ -431,11 +854,14 @@
           throw new Error('Room ' + roomId + ' already exists. Use "Join Existing Room".');
         }
 
-        const salt = randomSalt();
+        const adultSalt = randomSalt();
+        const kidSalt = randomSalt();
         const auth = {
-          salt,
-          adultHash: await hashSecret(salt, adultPass),
-          kidHash: await hashSecret(salt, kidPass)
+          salt: adultSalt,
+          adultSalt,
+          kidSalt,
+          adultHash: await hashSecret(adultSalt, adultPass),
+          kidHash: await hashSecret(kidSalt, kidPass)
         };
         const tracker = makeBlankTracker();
         const payload = { updatedAt: Date.now(), auth, tracker };
@@ -448,125 +874,143 @@
         if (!putRes.ok) throw new Error('Failed to create room (HTTP ' + putRes.status + ')');
 
         session = { roomId, role: 'adult', auth, tracker };
+        knownBonusIds = new Set();
         saveSession();
         enterUnlockedApp();
         toast('Created & unlocked room ' + roomId);
       }
 
-      async function pushTrackerToCloud() {
-        if (!session || session.role !== 'adult') return;
-        setStatus(`Saving ${session.roomId}...`);
-        try {
-          const res = await fetch(roomUrl(session.roomId), {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              updatedAt: Date.now(),
-              auth: session.auth,
-              tracker: session.tracker
-            })
-          });
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-          saveSession();
-          setStatus(`Room ${session.roomId} • ${session.role === 'adult' ? 'Adult View' : 'Kid View'}`);
-        } catch (_) {
-          setStatus(`Room ${session.roomId} • Sync retry needed`);
-        }
-      }
-
-      async function pullTrackerFromCloud(showMsg) {
-        if (!session) return;
-        setStatus(`Syncing ${session.roomId}...`);
-        try {
-          const res = await fetch(roomUrl(session.roomId), { cache: 'no-store' });
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-          const data = await res.json();
-          if (!data || !data.auth) {
-            lockApp(session.roomId);
-            return;
-          }
-          session.auth = data.auth;
-          if (data.tracker) session.tracker = normalizeTracker(data.tracker);
-          saveSession();
-          render();
-          setStatus(`Room ${session.roomId} • ${session.role === 'adult' ? 'Adult View' : 'Kid View'}`);
-          if (showMsg) toast('Synced room ' + session.roomId);
-        } catch (_) {
-          setStatus(`Room ${session.roomId} • Offline cache`);
-          if (showMsg) toast('Could not reach database');
-        }
-      }
-
       function enterUnlockedApp() {
         document.getElementById('authGate').classList.add('hidden');
         document.getElementById('appShell').classList.remove('hidden');
-        setStatus(`Room ${session.roomId} • ${session.role === 'adult' ? 'Adult View' : 'Kid View'}`);
+        const roleLabel = session.role === 'adult' ? 'Adult View' : 'Kid View';
+        setStatus(`Room ${session.roomId} • ${roleLabel}`, 'live');
         render();
-      }
-
-      function setStatus(text) {
-        const el = document.getElementById('syncStatus');
-        if (el) el.textContent = text;
-      }
-
-      const fmt = (n) => '$' + Number(n || 0).toFixed(2);
-      const esc = (s) => String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-
-      function toast(msg) {
-        const el = document.getElementById('toast');
-        if (!el) return;
-        el.textContent = msg;
-        el.classList.remove('hidden');
-        clearTimeout(window._toastTimer);
-        window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+        startRealtimeSync();
+        if (session.role === 'adult') flushQueue();
       }
 
       function calcStats(kidKey) {
         const { dailyAllowance, totalDays, currentDay } = session.tracker;
-        const unlocked = dailyAllowance * currentDay;
-        const baseCap = dailyAllowance * totalDays;
-        let spent = 0, bonus = 0;
+        const dailyCents = toCents(dailyAllowance);
+        const unlockedCents = dailyCents * currentDay;
+        const baseCapCents = dailyCents * totalDays;
+        let spentCents = 0, bonusCents = 0, giftCents = 0;
+
         (session.tracker.kids[kidKey]?.transactions || []).forEach(t => {
-          if (t.type === 'bonus') bonus += Number(t.amount) || 0;
-          else spent += Number(t.amount) || 0;
+          const c = toCents(t.amount);
+          if (t.type === 'bonus') bonusCents += c;
+          else if (t.type === 'gift') giftCents += c;
+          else spentCents += c;
         });
-        const availableToday = (unlocked + bonus) - spent;
-        const borrowed = Math.max(0, -availableToday);
-        const totalRemaining = (baseCap + bonus) - spent;
-        return { unlocked, baseCap, spent, bonus, availableToday, borrowed, totalRemaining };
+
+        const availableTodayCents = (unlockedCents + bonusCents + giftCents) - spentCents;
+        const borrowedCents = Math.max(0, -availableTodayCents);
+        const totalRemainingCents = (baseCapCents + bonusCents + giftCents) - spentCents;
+
+        return {
+          unlocked: fromCents(unlockedCents),
+          baseCap: fromCents(baseCapCents),
+          spent: fromCents(spentCents),
+          bonus: fromCents(bonusCents),
+          gift: fromCents(giftCents),
+          availableToday: fromCents(availableTodayCents),
+          borrowed: fromCents(borrowedCents),
+          totalRemaining: fromCents(totalRemainingCents)
+        };
+      }
+
+      function progressClass(pct) {
+        if (pct <= 20) return 'low';
+        if (pct <= 50) return 'mid';
+        return '';
+      }
+
+      function renderSummary(filterKey) {
+        const keys = filterKey ? [filterKey] : ['kid1', 'kid2'];
+        let totalSpent = 0, totalBonus = 0, totalGift = 0, totalLeft = 0;
+        const byDay = {};
+
+        keys.forEach(k => {
+          const st = calcStats(k);
+          totalSpent += toCents(st.spent);
+          totalBonus += toCents(st.bonus);
+          totalGift += toCents(st.gift);
+          totalLeft += toCents(st.totalRemaining);
+          (session.tracker.kids[k]?.transactions || []).forEach(t => {
+            if (t.type === 'spend') {
+              const d = t.day || 1;
+              byDay[d] = (byDay[d] || 0) + toCents(t.amount);
+            }
+          });
+        });
+
+        const dayEntries = Object.keys(byDay).map(Number).sort((a, b) => a - b);
+        return `
+          <details class="card summary-card">
+            <summary>
+              <span>📊 Trip Summary</span>
+              <span style="font-size:0.78rem; color:var(--muted);">Tap to expand ▾</span>
+            </summary>
+            <div class="summary-grid">
+              <div class="stat-box"><div class="stat-label">Total Spent</div><div class="stat-val" style="font-size:1.1rem;">${fmt(fromCents(totalSpent))}</div></div>
+              <div class="stat-box"><div class="stat-label">Carry-Home Left</div><div class="stat-val pos" style="font-size:1.1rem;">${fmt(fromCents(totalLeft))}</div></div>
+              <div class="stat-box"><div class="stat-label">⭐ Bonuses</div><div class="stat-val" style="font-size:1.1rem; color:var(--green);">+${fmt(fromCents(totalBonus))}</div></div>
+              <div class="stat-box"><div class="stat-label">🎁 Gifts / Cash</div><div class="stat-val" style="font-size:1.1rem; color:var(--purple);">+${fmt(fromCents(totalGift))}</div></div>
+            </div>
+            ${dayEntries.length ? `
+              <div style="margin-top:12px;">
+                <div style="font-size:0.74rem; color:var(--muted); text-transform:uppercase; margin-bottom:4px;">Spending by Day</div>
+                ${dayEntries.map(d => `<div class="day-row"><span>Day ${d}</span><strong>${fmt(fromCents(byDay[d]))}</strong></div>`).join('')}
+              </div>` : ''}
+          </details>`;
       }
 
       function renderHistory(filterKey, isAdult) {
         const items = filterKey
-          ? (session.tracker.kids[filterKey]?.transactions || []).map(t => ({ ...t, kidKey: filterKey, kidName: session.tracker.kids[filterKey].name }))
-          : ['kid1', 'kid2'].flatMap(k => (session.tracker.kids[k]?.transactions || []).map(t => ({ ...t, kidKey: k, kidName: session.tracker.kids[k].name })));
+          ? (session.tracker.kids[filterKey]?.transactions || []).map((t, idx) => ({ ...t, _idx: idx, kidKey: filterKey, kidName: session.tracker.kids[filterKey].name }))
+          : ['kid1', 'kid2'].flatMap(k => (session.tracker.kids[k]?.transactions || []).map((t, idx) => ({ ...t, _idx: idx, kidKey: k, kidName: session.tracker.kids[k].name })));
 
         if (!items.length) {
           return `<div class="card" style="text-align:center; color:var(--muted); font-size:0.88rem;">No transactions logged yet.</div>`;
         }
 
-        const sorted = [...items].reverse();
+        const sorted = [...items].sort((a, b) => {
+          if (a.createdAt && b.createdAt) return b.createdAt - a.createdAt;
+          if (a.createdAt !== b.createdAt) return (b.createdAt || 0) - (a.createdAt || 0);
+          if ((b.day || 0) !== (a.day || 0)) return (b.day || 0) - (a.day || 0);
+          return b._idx - a._idx;
+        });
+
         return `
           <div class="card">
             <div style="font-weight:700; font-size:0.9rem; margin-bottom:6px;">Recent Activity</div>
-            ${sorted.map(t => `
-              <div class="tx-item">
-                <div>
-                  <div style="font-weight:600; font-size:0.92rem;">
-                    ${!filterKey ? `<strong>${esc(t.kidName)}:</strong> ` : ''}${esc(t.note || (t.type === 'bonus' ? 'Good behavior bonus' : 'Park purchase'))}
-                    ${t.type === 'bonus' ? '<span class="badge badge-bonus">⭐ Bonus</span>' : ''}
-                    ${t.borrowed ? '<span class="badge badge-borrow">Borrowed</span>' : ''}
+            ${sorted.map(t => {
+              const isPos = t.type === 'bonus' || t.type === 'gift';
+              const amtColor = t.type === 'bonus' ? 'var(--green)' : (t.type === 'gift' ? 'var(--purple)' : 'var(--text)');
+              const defaultLabel = t.type === 'bonus' ? 'Good behavior bonus' : (t.type === 'gift' ? 'Gift / Cash' : 'Park purchase');
+              return `
+                <div class="tx-item">
+                  <div style="min-width:0;">
+                    <div style="font-weight:600; font-size:0.92rem; word-break:break-word;">
+                      ${!filterKey ? `<strong>${esc(t.kidName)}:</strong> ` : ''}${esc(t.note || defaultLabel)}
+                      ${t.type === 'bonus' ? '<span class="badge badge-bonus">⭐ Bonus</span>' : ''}
+                      ${t.type === 'gift' ? '<span class="badge badge-gift">🎁 Gift</span>' : ''}
+                      ${t.borrowed ? '<span class="badge badge-borrow">Borrowed</span>' : ''}
+                    </div>
+                    <div style="font-size:0.74rem; color:var(--muted);">Day ${esc(t.day || session.tracker.currentDay)}${t.timeLabel ? ' • ' + esc(t.timeLabel) : ''}</div>
                   </div>
-                  <div style="font-size:0.74rem; color:var(--muted);">Day ${esc(t.day || session.tracker.currentDay)}${t.timeLabel ? ' • ' + esc(t.timeLabel) : ''}</div>
-                </div>
-                <div style="display:flex; align-items:center; gap:8px;">
-                  <strong style="color:${t.type === 'bonus' ? 'var(--green)' : 'var(--text)'};">
-                    ${t.type === 'bonus' ? '+' : '−'}${fmt(t.amount)}
-                  </strong>
-                  ${isAdult ? `<button class="del-btn" data-action="del-tx" data-kid="${esc(t.kidKey)}" data-id="${esc(t.id)}">✕</button>` : ''}
-                </div>
-              </div>
-            `).join('')}
+                  <div class="tx-actions">
+                    <strong style="color:${amtColor}; white-space:nowrap;">
+                      ${isPos ? '+' : '−'}${fmt(t.amount)}
+                    </strong>
+                    ${isAdult ? `
+                      <button class="mini-btn" data-action="edit-tx" data-kid="${esc(t.kidKey)}" data-id="${esc(t.id)}" aria-label="Edit">✎</button>
+                      <button class="mini-btn" data-action="del-tx" data-kid="${esc(t.kidKey)}" data-id="${esc(t.id)}" aria-label="Delete">✕</button>
+                    ` : ''}
+                  </div>
+                </div>`;
+            }).join('')}
           </div>`;
       }
 
@@ -577,36 +1021,73 @@
         const btnEl = document.getElementById('submitBtn');
         if (!amtEl || !btnEl || !alertEl || !checkEl) return;
 
-        const amt = parseFloat(amtEl.value) || 0;
-        if (session.tracker.entryMode === 'bonus') {
+        const amtCents = toCents(amtEl.value);
+        if (uiState.entryMode !== 'spend') {
           alertEl.classList.add('hidden');
-          btnEl.disabled = amt <= 0;
+          btnEl.disabled = amtCents <= 0;
           return;
         }
 
-        const st = calcStats(session.tracker.activeTab);
-        const needsBorrow = amt > 0 && amt > st.availableToday + 0.001;
-        const exceedsCap = amt > st.totalRemaining + 0.001;
+        const st = calcStats(uiState.activeTab);
+        const availCents = toCents(st.availableToday);
+        const remCents = toCents(st.totalRemaining);
+        const needsBorrow = amtCents > 0 && amtCents > availCents;
+        const exceedsCap = amtCents > remCents;
 
         if (exceedsCap) {
           alertEl.classList.remove('hidden');
-          document.getElementById('borrowMsg').textContent = `Exceeds total remaining (${fmt(st.totalRemaining)}).`;
+          document.getElementById('borrowMsg').textContent = `Exceeds total trip remaining (${fmt(st.totalRemaining)}).`;
           checkEl.classList.add('hidden');
           btnEl.disabled = true;
         } else if (needsBorrow) {
           alertEl.classList.remove('hidden');
           checkEl.classList.remove('hidden');
-          const diff = amt - Math.max(0, st.availableToday);
-          document.getElementById('borrowMsg').textContent = `Borrows ${fmt(diff)} from future days. Adult approve?`;
+          const borrowCents = amtCents - Math.max(0, availCents);
+          const nextDay = session.tracker.currentDay + 1;
+          const dailyCents = toCents(session.tracker.dailyAllowance);
+          const newBorrowedTotal = toCents(st.borrowed) + borrowCents;
+          const nextDayStart = Math.max(0, dailyCents - newBorrowedTotal);
+          const impactText = nextDay <= session.tracker.totalDays
+            ? ` → Day ${nextDay} starts with ${fmt(fromCents(nextDayStart))} (instead of ${fmt(session.tracker.dailyAllowance)}).`
+            : '';
+          document.getElementById('borrowMsg').textContent = `Borrows ${fmt(fromCents(borrowCents))} from future days${impactText} Adult approve?`;
           btnEl.disabled = !checkEl.checked;
         } else {
           alertEl.classList.add('hidden');
-          btnEl.disabled = amt <= 0;
+          btnEl.disabled = amtCents <= 0;
         }
+      }
+
+      function evaluateSplitForm() {
+        const amtEl = document.getElementById('splitAmtInput');
+        const btnEl = document.getElementById('splitSubmitBtn');
+        const hintEl = document.getElementById('splitHint');
+        if (!amtEl || !btnEl || !hintEl) return;
+        const totalCents = toCents(amtEl.value);
+        if (totalCents <= 0) {
+          btnEl.disabled = true;
+          hintEl.textContent = 'Splits evenly between both kids.';
+          return;
+        }
+        const half1 = Math.ceil(totalCents / 2);
+        const half2 = totalCents - half1;
+        hintEl.textContent = `${session.tracker.kids.kid1.name}: ${fmt(fromCents(half1))} • ${session.tracker.kids.kid2.name}: ${fmt(fromCents(half2))}`;
+        btnEl.disabled = false;
       }
 
       function render() {
         if (!session) return;
+
+        // Preserve active form inputs across background SSE renders
+        const savedInputs = {
+          activeId: document.activeElement?.id || '',
+          amt: document.getElementById('amtInput')?.value ?? null,
+          note: document.getElementById('noteInput')?.value ?? null,
+          borrow: document.getElementById('borrowCheck')?.checked ?? false,
+          splitAmt: document.getElementById('splitAmtInput')?.value ?? null,
+          splitNote: document.getElementById('splitNoteInput')?.value ?? null
+        };
+
         const isAdult = session.role === 'adult';
         const { dailyAllowance, totalDays, currentDay } = session.tracker;
         const kid1Name = session.tracker.kids.kid1.name;
@@ -621,19 +1102,36 @@
 
         ['kid1', 'kid2', 'both'].forEach(t => {
           document.getElementById('tab' + t.charAt(0).toUpperCase() + t.slice(1))
-            .classList.toggle('active', session.tracker.activeTab === t);
+            .classList.toggle('active', uiState.activeTab === t);
         });
 
         const view = document.getElementById('mainView');
-        if (session.tracker.activeTab === 'both') {
+        if (uiState.activeTab === 'both') {
+          const splitCard = !isAdult ? '' : `
+            <div class="card">
+              <div style="font-weight:700; font-size:0.92rem; margin-bottom:8px;">Split Shared Purchase (50/50)</div>
+              <form id="splitTxForm">
+                <div class="input-row">
+                  <input type="number" id="splitAmtInput" placeholder="Total $" step="0.01" min="0.02" inputmode="decimal" />
+                  <input type="text" id="splitNoteInput" placeholder="Shared item (e.g. Popcorn bucket)" />
+                </div>
+                <div id="splitHint" style="font-size:0.78rem; color:var(--muted); margin-bottom:10px;">Splits evenly between both kids.</div>
+                <button type="submit" id="splitSubmitBtn" class="submit-btn" disabled>Split Purchase Between Both Kids</button>
+              </form>
+            </div>`;
+
           view.innerHTML = ['kid1', 'kid2'].map(kKey => {
             const st = calcStats(kKey);
-            const pct = Math.max(0, Math.min(100, (st.totalRemaining / Math.max(1, st.baseCap + st.bonus)) * 100));
+            const totalPool = Math.max(1, st.baseCap + st.bonus + st.gift);
+            const pct = Math.max(0, Math.min(100, (st.totalRemaining / totalPool) * 100));
             return `
               <div class="card">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">
                   <strong style="font-size:1.05rem;">${esc(session.tracker.kids[kKey].name)}</strong>
-                  ${st.bonus > 0 ? `<span class="badge badge-bonus">⭐ +${fmt(st.bonus)} bonus</span>` : ''}
+                  <div>
+                    ${st.bonus > 0 ? `<span class="badge badge-bonus">⭐ +${fmt(st.bonus)}</span>` : ''}
+                    ${st.gift > 0 ? `<span class="badge badge-gift">🎁 +${fmt(st.gift)}</span>` : ''}
+                  </div>
                 </div>
                 <div class="hero-grid">
                   <div class="stat-box">
@@ -645,76 +1143,269 @@
                     <div class="stat-val">${fmt(st.totalRemaining)}</div>
                   </div>
                 </div>
-                <div class="progress-wrap"><div class="progress-fill" style="width:${pct}%"></div></div>
+                <div class="progress-wrap"><div class="progress-fill ${progressClass(pct)}" style="width:${pct}%"></div></div>
               </div>`;
-          }).join('') + renderHistory(null, isAdult);
-          return;
+          }).join('') + splitCard + renderSummary(null) + renderHistory(null, isAdult);
+
+          if (isAdult) {
+            const splitAmt = document.getElementById('splitAmtInput');
+            const splitNote = document.getElementById('splitNoteInput');
+            if (splitAmt && savedInputs.splitAmt !== null) splitAmt.value = savedInputs.splitAmt;
+            if (splitNote && savedInputs.splitNote !== null) splitNote.value = savedInputs.splitNote;
+            if (splitAmt) splitAmt.addEventListener('input', evaluateSplitForm);
+            document.getElementById('splitTxForm')?.addEventListener('submit', handleSplitSubmit);
+            evaluateSplitForm();
+          }
+        } else {
+          const activeKey = uiState.activeTab;
+          const activeName = session.tracker.kids[activeKey].name;
+          const st = calcStats(activeKey);
+          const totalPool = Math.max(1, st.baseCap + st.bonus + st.gift);
+          const pct = Math.max(0, Math.min(100, (st.totalRemaining / totalPool) * 100));
+          const mode = uiState.entryMode;
+
+          const kidHeroHtml = isAdult ? '' : `
+            <div class="kid-hero ${st.availableToday < 0 ? 'borrowed' : ''}">
+              <div class="kid-hero-label">${st.availableToday < 0 ? 'Borrowed from future days' : `${esc(activeName)}, you have this much to spend today!`}</div>
+              <div class="kid-hero-val" style="color:${st.availableToday < 0 ? 'var(--amber)' : 'var(--green)'};">${fmt(Math.abs(st.availableToday))}</div>
+              <div style="font-size:0.78rem; color:var(--muted);">Total left for the trip: <strong style="color:var(--text);">${fmt(st.totalRemaining)}</strong></div>
+            </div>`;
+
+          const notePlaceholder = mode === 'bonus'
+            ? 'Reason (e.g. Helped brother)'
+            : (mode === 'gift' ? 'Source (e.g. Birthday gift card)' : 'Item (e.g. Mickey ears)');
+          const submitLabel = mode === 'bonus'
+            ? `Add Bonus to ${esc(activeName)}`
+            : (mode === 'gift' ? `Add Gift / Cash to ${esc(activeName)}` : `Log Purchase for ${esc(activeName)}`);
+          const btnClass = mode === 'bonus' ? 'bonus' : (mode === 'gift' ? 'gift' : '');
+
+          const adultFormHtml = !isAdult ? '' : `
+            <div class="card">
+              <div class="mode-row">
+                <button type="button" class="mode-btn ${mode === 'spend' ? 'spend-active' : ''}" data-action="mode" data-mode="spend">Purchase (−)</button>
+                <button type="button" class="mode-btn ${mode === 'bonus' ? 'bonus-active' : ''}" data-action="mode" data-mode="bonus">⭐ Bonus (+)</button>
+                <button type="button" class="mode-btn ${mode === 'gift' ? 'gift-active' : ''}" data-action="mode" data-mode="gift">🎁 Gift (+)</button>
+              </div>
+              <form id="txForm">
+                <div class="input-row">
+                  <input type="number" id="amtInput" placeholder="$0.00" step="0.01" min="0.01" inputmode="decimal" />
+                  <input type="text" id="noteInput" placeholder="${notePlaceholder}" />
+                </div>
+                <div id="borrowAlert" class="borrow-box hidden">
+                  <span id="borrowMsg">Exceeds today's balance. Adult approval required:</span>
+                  <input type="checkbox" id="borrowCheck" style="width:22px; height:22px; flex-shrink:0;" />
+                </div>
+                <button type="submit" id="submitBtn" class="submit-btn ${btnClass}">${submitLabel}</button>
+              </form>
+            </div>`;
+
+          view.innerHTML = `
+            ${kidHeroHtml}
+            <div class="card">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">
+                <strong style="font-size:1.1rem;">${esc(activeName)}'s Wallet</strong>
+                <div>
+                  ${st.bonus > 0 ? `<span class="badge badge-bonus">⭐ +${fmt(st.bonus)}</span>` : ''}
+                  ${st.gift > 0 ? `<span class="badge badge-gift">🎁 +${fmt(st.gift)}</span>` : ''}
+                </div>
+              </div>
+              <div class="hero-grid">
+                <div class="stat-box">
+                  <div class="stat-label">${st.availableToday < 0 ? 'Borrowed Ahead' : 'Available Today'}</div>
+                  <div class="stat-val ${st.availableToday < 0 ? 'neg' : 'pos'}">${fmt(Math.abs(st.availableToday))}</div>
+                </div>
+                <div class="stat-box">
+                  <div class="stat-label">Total Trip Left</div>
+                  <div class="stat-val">${fmt(st.totalRemaining)}</div>
+                </div>
+              </div>
+              <div class="progress-wrap"><div class="progress-fill ${progressClass(pct)}" style="width:${pct}%"></div></div>
+            </div>
+            ${adultFormHtml}
+            ${renderSummary(activeKey)}
+            ${renderHistory(activeKey, isAdult)}
+          `;
+
+          if (isAdult) {
+            const amtInput = document.getElementById('amtInput');
+            const noteInput = document.getElementById('noteInput');
+            const borrowCheck = document.getElementById('borrowCheck');
+            if (amtInput && savedInputs.amt !== null) amtInput.value = savedInputs.amt;
+            if (noteInput && savedInputs.note !== null) noteInput.value = savedInputs.note;
+            if (borrowCheck) borrowCheck.checked = savedInputs.borrow;
+            if (amtInput) amtInput.addEventListener('input', evaluateForm);
+            if (borrowCheck) borrowCheck.addEventListener('change', evaluateForm);
+            document.getElementById('txForm')?.addEventListener('submit', handleTxSubmit);
+            evaluateForm();
+          }
         }
 
-        const activeKey = session.tracker.activeTab;
-        const activeName = session.tracker.kids[activeKey].name;
-        const st = calcStats(activeKey);
-        const pct = Math.max(0, Math.min(100, (st.totalRemaining / Math.max(1, st.baseCap + st.bonus)) * 100));
-        const isBonus = session.tracker.entryMode === 'bonus';
-
-        const adultFormHtml = !isAdult ? '' : `
-          <div class="card">
-            <div class="mode-row">
-              <button class="mode-btn ${!isBonus ? 'spend-active' : ''}" data-action="mode" data-mode="spend">Log Purchase (−)</button>
-              <button class="mode-btn ${isBonus ? 'bonus-active' : ''}" data-action="mode" data-mode="bonus">⭐ Good Behavior (+)</button>
-            </div>
-            <div class="input-row">
-              <input type="number" id="amtInput" placeholder="$0.00" step="0.01" min="0.01" inputmode="decimal" />
-              <input type="text" id="noteInput" placeholder="${isBonus ? 'Reason (e.g. Helped brother)' : 'Item (e.g. Mickey ears)'}" />
-            </div>
-            <div id="borrowAlert" class="borrow-box hidden">
-              <span id="borrowMsg">Exceeds today's balance. Adult approval required:</span>
-              <input type="checkbox" id="borrowCheck" style="width:20px; height:20px;" />
-            </div>
-            <button id="submitBtn" class="submit-btn ${isBonus ? 'bonus' : ''}" data-action="submit-tx">
-              ${isBonus ? `Add Bonus to ${esc(activeName)}` : `Log Purchase for ${esc(activeName)}`}
-            </button>
-          </div>`;
-
-        view.innerHTML = `
-          <div class="card">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <strong style="font-size:1.1rem;">${esc(activeName)}'s Wallet</strong>
-              ${st.bonus > 0 ? `<span class="badge badge-bonus">⭐ +${fmt(st.bonus)} earned</span>` : ''}
-            </div>
-            <div class="hero-grid">
-              <div class="stat-box">
-                <div class="stat-label">${st.availableToday < 0 ? 'Borrowed Ahead' : 'Available Today'}</div>
-                <div class="stat-val ${st.availableToday < 0 ? 'neg' : 'pos'}">${fmt(Math.abs(st.availableToday))}</div>
-              </div>
-              <div class="stat-box">
-                <div class="stat-label">Total Trip Left</div>
-                <div class="stat-val">${fmt(st.totalRemaining)}</div>
-              </div>
-            </div>
-            <div class="progress-wrap"><div class="progress-fill" style="width:${pct}%"></div></div>
-          </div>
-          ${adultFormHtml}
-          ${renderHistory(activeKey, isAdult)}
-        `;
-
-        if (isAdult) {
-          const amtInput = document.getElementById('amtInput');
-          const borrowCheck = document.getElementById('borrowCheck');
-          if (amtInput) amtInput.addEventListener('input', evaluateForm);
-          if (borrowCheck) borrowCheck.addEventListener('change', evaluateForm);
-          evaluateForm();
+        if (savedInputs.activeId) {
+          const el = document.getElementById(savedInputs.activeId);
+          if (el) el.focus();
         }
+      }
+
+      async function handleTxSubmit(e) {
+        e.preventDefault();
+        if (!session || session.role !== 'adult') return;
+        const amtEl = document.getElementById('amtInput');
+        const noteEl = document.getElementById('noteInput');
+        const amt = fromCents(toCents(amtEl.value));
+        const note = noteEl.value.trim();
+        if (amt <= 0) return;
+
+        const kKey = uiState.activeTab;
+        const st = calcStats(kKey);
+        const borrowed = uiState.entryMode === 'spend' && toCents(amt) > toCents(st.availableToday);
+        const now = new Date();
+        const tx = {
+          id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          type: uiState.entryMode,
+          amount: amt,
+          note,
+          day: session.tracker.currentDay,
+          timeLabel: now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+          createdAt: Date.now(),
+          borrowed
+        };
+
+        amtEl.value = '';
+        noteEl.value = '';
+        const borrowCheck = document.getElementById('borrowCheck');
+        if (borrowCheck) borrowCheck.checked = false;
+
+        await enqueueMutation({ type: 'ADD_TX', kidKey: kKey, tx });
+        toast(tx.type === 'bonus' ? 'Bonus added!' : (tx.type === 'gift' ? 'Gift added!' : 'Purchase logged!'));
+      }
+
+      async function handleSplitSubmit(e) {
+        e.preventDefault();
+        if (!session || session.role !== 'adult') return;
+        const amtEl = document.getElementById('splitAmtInput');
+        const noteEl = document.getElementById('splitNoteInput');
+        const totalCents = toCents(amtEl.value);
+        if (totalCents <= 0) return;
+
+        const half1 = fromCents(Math.ceil(totalCents / 2));
+        const half2 = fromCents(totalCents - Math.ceil(totalCents / 2));
+        const note = (noteEl.value.trim() || 'Shared purchase') + ' (Split)';
+        const now = new Date();
+        const timeLabel = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        const ts = Date.now();
+
+        const st1 = calcStats('kid1');
+        const st2 = calcStats('kid2');
+        const tx1 = {
+          id: 'tx_' + ts + '_s1', type: 'spend', amount: half1, note,
+          day: session.tracker.currentDay, timeLabel, createdAt: ts,
+          borrowed: toCents(half1) > toCents(st1.availableToday)
+        };
+        const tx2 = {
+          id: 'tx_' + ts + '_s2', type: 'spend', amount: half2, note,
+          day: session.tracker.currentDay, timeLabel, createdAt: ts + 1,
+          borrowed: toCents(half2) > toCents(st2.availableToday)
+        };
+
+        amtEl.value = '';
+        noteEl.value = '';
+        await enqueueMutation({ type: 'ADD_SPLIT_TX', tx1, tx2 });
+        toast('Split purchase logged!');
       }
 
       async function applyJsonText(rawText) {
         if (!session || session.role !== 'adult') throw new Error('Adult access required');
-        session.tracker = normalizeTracker(JSON.parse(cleanJsonString(rawText)));
-        render();
-        await pushTrackerToCloud();
+        const parsed = normalizeTracker(JSON.parse(cleanJsonString(rawText)));
+        await enqueueMutation({ type: 'IMPORT_TRACKER', tracker: parsed });
         document.getElementById('settingsModal').classList.add('hidden');
         toast('Backup imported & synced!');
       }
+
+      document.getElementById('authForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const roomId = normalizeRoomId(document.getElementById('gateRoomId').value);
+        document.getElementById('gateError').classList.add('hidden');
+        if (!roomId || roomId.length < 2) {
+          showGateError('Enter a valid Room ID (letters/numbers).');
+          return;
+        }
+        const submitBtn = document.getElementById('gateSubmitBtn');
+        submitBtn.disabled = true;
+        try {
+          if (gateMode === 'join') {
+            await handleJoinRoom(roomId, document.getElementById('gatePassword').value);
+          } else {
+            await handleCreateRoom(
+              roomId,
+              document.getElementById('createAdultPass').value,
+              document.getElementById('createKidPass').value
+            );
+          }
+        } catch (err) {
+          showGateError(err.message);
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+
+      document.getElementById('settingsForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!session || session.role !== 'adult') return;
+        const totalDays = Math.max(1, Number(document.getElementById('setDays').value) || 6);
+        const currentDay = Math.min(totalDays, Math.max(1, Number(document.getElementById('setCurrDay').value) || 1));
+        const tripStartDate = document.getElementById('setStartDate').value || '';
+        const dayOverrideDate = currentDay !== session.tracker.currentDay ? todayLocalStr() : session.tracker.dayOverrideDate;
+
+        const settings = {
+          kid1Name: document.getElementById('setKid1').value.trim() || 'Sophia',
+          kid2Name: document.getElementById('setKid2').value.trim() || 'Carter',
+          dailyAllowance: Math.max(1, Number(document.getElementById('setDaily').value) || 25),
+          totalDays,
+          currentDay,
+          tripStartDate,
+          dayOverrideDate
+        };
+
+        let newAuth = null;
+        const newAdult = document.getElementById('setNewAdultPass').value;
+        const newKid = document.getElementById('setNewKidPass').value;
+        if (newAdult || newKid) {
+          if ((newAdult && newAdult.length < 4) || (newKid && newKid.length < 4)) {
+            toast('Passwords must be at least 4 characters');
+            return;
+          }
+          newAuth = { ...session.auth };
+          if (newAdult) {
+            newAuth.adultSalt = randomSalt();
+            newAuth.adultHash = await hashSecret(newAuth.adultSalt, newAdult);
+          }
+          if (newKid) {
+            newAuth.kidSalt = randomSalt();
+            newAuth.kidHash = await hashSecret(newAuth.kidSalt, newKid);
+          }
+        }
+
+        await enqueueMutation({ type: 'UPDATE_SETTINGS', settings, auth: newAuth });
+        document.getElementById('settingsModal').classList.add('hidden');
+        toast('Settings saved & synced');
+      });
+
+      document.getElementById('editTxForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!session || session.role !== 'adult') return;
+        const kidKey = document.getElementById('editTxKid').value;
+        const txId = document.getElementById('editTxId').value;
+        const updates = {
+          type: document.getElementById('editTxType').value,
+          day: Math.max(1, Number(document.getElementById('editTxDay').value) || 1),
+          amount: fromCents(toCents(document.getElementById('editTxAmt').value)),
+          note: document.getElementById('editTxNote').value.trim()
+        };
+        if (updates.amount <= 0) return;
+        document.getElementById('editTxModal').classList.add('hidden');
+        await enqueueMutation({ type: 'EDIT_TX', kidKey, txId, updates });
+        toast('Entry updated');
+      });
 
       const fileInput = document.getElementById('jsonFileInput');
       if (fileInput) {
@@ -743,48 +1434,22 @@
           return;
         }
 
-        if (action === 'gate-submit') {
-          const roomId = normalizeRoomId(document.getElementById('gateRoomId').value);
-          document.getElementById('gateError').classList.add('hidden');
-          if (!roomId || roomId.length < 2) {
-            showGateError('Enter a valid Room ID (letters/numbers).');
-            return;
-          }
-          const submitBtn = document.getElementById('gateSubmitBtn');
-          submitBtn.disabled = true;
-          try {
-            if (gateMode === 'join') {
-              await handleJoinRoom(roomId, document.getElementById('gatePassword').value);
-            } else {
-              await handleCreateRoom(
-                roomId,
-                document.getElementById('createAdultPass').value,
-                document.getElementById('createKidPass').value
-              );
-            }
-          } catch (err) {
-            showGateError(err.message);
-          } finally {
-            submitBtn.disabled = false;
-          }
+        if (action === 'undo-delete' && lastUndo) {
+          const fn = lastUndo;
+          lastUndo = null;
+          document.getElementById('toast').classList.add('hidden');
+          await fn();
           return;
         }
 
         if (!session) return;
 
-        if (action === 'lock-room') {
-          lockApp(session.roomId);
-          return;
-        }
-
-        if (action === 'sync-now') {
-          await pullTrackerFromCloud(true);
-          return;
-        }
+        if (action === 'lock-room') { lockApp(session.roomId); return; }
+        if (action === 'sync-now') { await pullTrackerFromCloud(true); return; }
 
         if (action === 'tab') {
-          session.tracker.activeTab = btn.dataset.tab;
-          saveSession();
+          uiState.activeTab = btn.dataset.tab;
+          saveUiState();
           render();
           return;
         }
@@ -792,105 +1457,97 @@
         if (session.role !== 'adult') return;
 
         if (action === 'mode') {
-          session.tracker.entryMode = btn.dataset.mode;
-          saveSession();
+          uiState.entryMode = btn.dataset.mode;
+          saveUiState();
           render();
         } else if (action === 'day-dec' || action === 'day-inc') {
           const delta = action === 'day-inc' ? 1 : -1;
-          session.tracker.currentDay = Math.min(session.tracker.totalDays, Math.max(1, session.tracker.currentDay + delta));
-          render();
-          await pushTrackerToCloud();
-          toast('Trip Day ' + session.tracker.currentDay);
-        } else if (action === 'submit-tx') {
-          const amt = parseFloat(document.getElementById('amtInput').value) || 0;
-          const note = document.getElementById('noteInput').value.trim();
-          if (amt <= 0) return;
-          const kKey = session.tracker.activeTab;
-          const st = calcStats(kKey);
-          const borrowed = session.tracker.entryMode === 'spend' && amt > st.availableToday + 0.001;
-          const now = new Date();
-          session.tracker.kids[kKey].transactions.push({
-            id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-            type: session.tracker.entryMode,
-            amount: amt,
-            note,
-            day: session.tracker.currentDay,
-            timeLabel: now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
-            borrowed
-          });
-          render();
-          await pushTrackerToCloud();
-          toast(session.tracker.entryMode === 'bonus' ? 'Bonus added!' : 'Purchase logged!');
+          const nextDay = Math.min(session.tracker.totalDays, Math.max(1, session.tracker.currentDay + delta));
+          await enqueueMutation({ type: 'SET_DAY', currentDay: nextDay, dayOverrideDate: todayLocalStr() });
+          toast('Trip Day ' + nextDay);
         } else if (action === 'del-tx') {
-          if (!confirm('Delete this entry?')) return;
           const kKey = btn.dataset.kid;
-          session.tracker.kids[kKey].transactions = session.tracker.kids[kKey].transactions.filter(t => t.id !== btn.dataset.id);
-          render();
-          await pushTrackerToCloud();
-          toast('Entry deleted');
+          const txId = btn.dataset.id;
+          const removed = session.tracker.kids[kKey].transactions.find(t => t.id === txId);
+          if (!removed) return;
+          await enqueueMutation({ type: 'DELETE_TX', kidKey: kKey, txId });
+          toast('Entry deleted', async () => {
+            await enqueueMutation({ type: 'RESTORE_TX', kidKey: kKey, tx: removed });
+            toast('Entry restored');
+          });
+        } else if (action === 'edit-tx') {
+          const kKey = btn.dataset.kid;
+          const txId = btn.dataset.id;
+          const tx = session.tracker.kids[kKey].transactions.find(t => t.id === txId);
+          if (!tx) return;
+          document.getElementById('editTxKid').value = kKey;
+          document.getElementById('editTxId').value = txId;
+          document.getElementById('editTxType').value = tx.type || 'spend';
+          document.getElementById('editTxDay').value = tx.day || session.tracker.currentDay;
+          document.getElementById('editTxAmt').value = Number(tx.amount || 0).toFixed(2);
+          document.getElementById('editTxNote').value = tx.note || '';
+          document.getElementById('editTxModal').classList.remove('hidden');
+        } else if (action === 'close-edit-tx') {
+          document.getElementById('editTxModal').classList.add('hidden');
         } else if (action === 'open-settings') {
           document.getElementById('setKid1').value = session.tracker.kids.kid1.name;
           document.getElementById('setKid2').value = session.tracker.kids.kid2.name;
           document.getElementById('setDaily').value = session.tracker.dailyAllowance;
           document.getElementById('setDays').value = session.tracker.totalDays;
           document.getElementById('setCurrDay').value = session.tracker.currentDay;
+          document.getElementById('setStartDate').value = session.tracker.tripStartDate || '';
           document.getElementById('setNewAdultPass').value = '';
           document.getElementById('setNewKidPass').value = '';
           document.getElementById('backupBox').value = '';
           document.getElementById('settingsModal').classList.remove('hidden');
         } else if (action === 'close-settings') {
           document.getElementById('settingsModal').classList.add('hidden');
-        } else if (action === 'save-settings') {
-          session.tracker.kids.kid1.name = document.getElementById('setKid1').value.trim() || 'Sophia';
-          session.tracker.kids.kid2.name = document.getElementById('setKid2').value.trim() || 'Carter';
-          session.tracker.dailyAllowance = Math.max(1, Number(document.getElementById('setDaily').value) || 25);
-          session.tracker.totalDays = Math.max(1, Number(document.getElementById('setDays').value) || 6);
-          session.tracker.currentDay = Math.min(session.tracker.totalDays, Math.max(1, Number(document.getElementById('setCurrDay').value) || 1));
-
-          const newAdult = document.getElementById('setNewAdultPass').value;
-          const newKid = document.getElementById('setNewKidPass').value;
-          if (newAdult || newKid) {
-            const salt = randomSalt();
-            session.auth = {
-              salt,
-              adultHash: newAdult ? await hashSecret(salt, newAdult) : session.auth.adultHash,
-              kidHash: newKid ? await hashSecret(salt, newKid) : session.auth.kidHash
-            };
+        } else if (action === 'copy-invite') {
+          const url = `${location.origin}${location.pathname}?room=${encodeURIComponent(session.roomId)}`;
+          try {
+            await navigator.clipboard.writeText(url);
+            toast('Invite link copied!');
+          } catch (_) {
+            prompt('Copy this invite link:', url);
           }
-
-          render();
-          await pushTrackerToCloud();
-          document.getElementById('settingsModal').classList.add('hidden');
-          toast('Settings saved & synced');
         } else if (action === 'export-json') {
           document.getElementById('backupBox').value = JSON.stringify(session.tracker, null, 2);
           toast('Backup JSON ready to copy');
         } else if (action === 'import-json') {
-          try {
-            await applyJsonText(document.getElementById('backupBox').value);
-          } catch (err) {
-            toast('Invalid JSON: ' + err.message);
-          }
+          try { await applyJsonText(document.getElementById('backupBox').value); }
+          catch (err) { toast('Invalid JSON: ' + err.message); }
         }
       });
 
+      window.addEventListener('online', () => {
+        if (session) {
+          flushQueue();
+          startRealtimeSync();
+        }
+      });
+
+      // Boot: load UI state, check URL ?room= param, restore localStorage (or legacy sessionStorage)
+      loadUiState();
+      const params = new URLSearchParams(location.search);
+      const urlRoom = normalizeRoomId(params.get('room'));
+      if (urlRoom) document.getElementById('gateRoomId').value = urlRoom;
+
       try {
-        const raw = sessionStorage.getItem(SESSION_KEY);
+        const raw = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(LEGACY_SESSION_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && parsed.roomId && parsed.role && parsed.auth && parsed.tracker) {
-            session = {
-              roomId: parsed.roomId,
-              role: parsed.role,
-              auth: parsed.auth,
-              tracker: normalizeTracker(parsed.tracker)
-            };
+            const tracker = normalizeTracker(parsed.tracker);
+            applyAutoDayIfNeeded(tracker);
+            session = { roomId: parsed.roomId, role: parsed.role, auth: parsed.auth, tracker };
+            knownBonusIds = snapshotBonusIds(tracker);
+            saveSession();
             enterUnlockedApp();
             pullTrackerFromCloud(false);
           }
         }
       } catch (_) {
-        lockApp('');
+        lockApp(urlRoom || '');
       }
     })();
   </script>
