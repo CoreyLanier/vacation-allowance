@@ -23,11 +23,14 @@
         <div class="subtitle"><span id="syncDot" class="dot"></span><span id="syncStatus">Locked</span></div>
       </div>
       <div style="display:flex; gap:6px; flex-shrink:0;">
+        <button class="icon-btn" data-action="toggle-notifs" id="notifTopBtn" title="Alerts & Notifications" aria-label="Toggle notifications">🔔</button>
         <button class="icon-btn" data-action="sync-now">↻ Sync</button>
         <button class="icon-btn" data-action="open-settings">⚙️ Room</button>
         <button class="icon-btn" data-action="lock-room">🔒 Lock</button>
       </div>
     </div>
+
+    <div id="alertsBanner"></div>
 
     <div class="day-bar">
       <div>
@@ -248,7 +251,32 @@
       <button type="button" class="secondary-btn" data-action="copy-invite" style="margin-top:10px;">🔗 Copy Room Invite Link</button>
 
       <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
-        <label style="display:block; font-size:0.78rem; color:var(--muted); margin-bottom:6px;">Backup / Restore JSON</label>
+        <div class="section-label" style="margin-top:0; border-top:none; padding-top:0;">Security &amp; App Check</div>
+        <div id="securityDiagBox" class="diag-box">
+          <div class="diag-row"><span>App Check (reCAPTCHA v3)</span><span id="diagAppCheck" class="diag-pill">Checking...</span></div>
+          <div class="diag-row"><span>Firebase Auth Session</span><span id="diagAuth" class="diag-pill">Checking...</span></div>
+          <div id="diagErrorText" class="err-text hidden" style="margin:6px 0 0;"></div>
+        </div>
+        <button type="button" class="secondary-btn" data-action="test-app-check">🛡️ Verify App Check Token</button>
+      </div>
+
+      <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
+        <div class="section-label" style="margin-top:0; border-top:none; padding-top:0;">Notifications &amp; Optional FCM Push</div>
+        <div id="notifStatusText" style="font-size:0.78rem; color:var(--muted); margin-bottom:8px;">Receive alerts for Kid borrow requests and ⭐ Bonuses.</div>
+        <div class="field">
+          <label for="setFcmVapidKey">FCM Web Push VAPID Key (optional)</label>
+          <input type="text" id="setFcmVapidKey" placeholder="Paste Firebase Cloud Messaging key pair (optional)" autocomplete="off" />
+        </div>
+        <button type="button" class="secondary-btn" data-action="enable-notifs" id="settingsNotifBtn">🔔 Enable Notifications on This Device</button>
+      </div>
+
+      <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
+        <div class="section-label" style="margin-top:0; border-top:none; padding-top:0;">Cloud Snapshots &amp; Backup</div>
+        <div style="font-size:0.75rem; color:var(--muted); margin-bottom:8px;">Automatic snapshots are saved daily and before risky edits or imports (keeps last 10).</div>
+        <button type="button" class="secondary-btn" data-action="save-snapshot" style="margin-bottom:8px;">📸 Save Cloud Snapshot Now</button>
+        <div id="snapshotList" class="snapshot-list"></div>
+
+        <label style="display:block; font-size:0.78rem; color:var(--muted); margin:12px 0 6px;">Manual JSON Export / Import</label>
         <label class="secondary-btn file-btn" for="jsonFileInput">📁 Upload JSON File</label>
         <input type="file" id="jsonFileInput" accept=".json,.txt,application/json,text/plain" class="hidden" />
         <textarea id="backupBox" rows="3" style="margin-top:8px;" placeholder="Or paste JSON backup text here and tap Import JSON..."></textarea>
