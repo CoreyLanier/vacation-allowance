@@ -304,5 +304,17 @@ details.summary-card summary::-webkit-details-marker { display: none; }
 .custom-color-chip input[type="color"] {
   width: 22px; height: 22px; border: none; padding: 0; background: transparent; cursor: pointer;
 }
+.notif-kid-grid {
+  display: flex; flex-wrap: wrap; gap: 8px;
+}
+.notif-kid-btn {
+  flex: 1 0 auto; min-width: 90px; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--muted);
+  font-size: 0.84rem; font-weight: 700; text-align: center;
+}
+.notif-kid-btn.selected {
+  background: var(--accent-soft); border-color: var(--accent); color: var(--accent);
+}
+
 
 

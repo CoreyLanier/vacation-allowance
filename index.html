@@ -13,7 +13,7 @@
   <meta name="description" content="Real-time vacation allowance tracker for kids and parents." />
   <meta property="og:title" content="Vacation Allowance Tracker" />
   <meta property="og:description" content="Real-time vacation allowance tracker for kids and parents." />
-  <link rel="stylesheet" href="./styles.css?v=13" />
+  <link rel="stylesheet" href="./styles.css?v=14" />
 </head>
 <body>
   <div id="appShell" class="hidden">
@@ -404,8 +404,26 @@
     </div>
   </div>
 
+  <!-- Device Notification & Per-Kid Alert Settings Modal -->
+  <div id="notifModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong style="font-size:1.05rem;">🔔 Device Notifications</strong>
+        <button type="button" class="icon-btn" data-action="close-notifs">✕</button>
+      </div>
+      <div id="notifRoleSummary" style="font-size:0.82rem; color:var(--muted); margin-bottom:10px; line-height:1.4;"></div>
+      <div id="notifKidSection" class="hidden" style="margin-bottom:12px;">
+        <div class="section-label" style="margin-top:0; border-top:none; padding-top:0;">Who uses this device?</div>
+        <div style="font-size:0.76rem; color:var(--muted); margin-bottom:8px;">Pick your name to only get alerts for your purchases, bonuses, and gifts (plus room announcements).</div>
+        <div id="notifKidChips" class="notif-kid-grid"></div>
+      </div>
+      <div id="notifModalStatusText" class="diag-box" style="margin-bottom:10px; color:var(--muted); line-height:1.4;"></div>
+      <button type="button" class="submit-btn" data-action="toggle-notif-state" id="notifModalToggleBtn">🔔 Enable Notifications on This Device</button>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
 
-  <script type="module" src="./app.js?v=13"></script>
+  <script type="module" src="./app.js?v=14"></script>
 </body>
 </html>

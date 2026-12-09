@@ -145,6 +145,7 @@ A lightweight, zero-build, mobile-first Progressive Web App (PWA) for tracking k
             ".validate": "newData.hasChildren(['token', 'role', 'updatedAt'])",
             "token": { ".validate": "newData.isString() && newData.val().length >= 20 && newData.val().length <= 512" },
             "role": { ".validate": "newData.val() === 'adult' || newData.val() === 'kid'" },
+            "kidKey": { ".validate": "newData.isString() && newData.val().length <= 24" },
             "updatedAt": { ".validate": "newData.isNumber() && newData.val() > 0" },
             "$other": { ".validate": false }
           }

@@ -327,6 +327,7 @@ const LEGACY_SESSION_KEY = 'disney_allowance_locked_session_v1';
 const QUEUE_KEY = 'disney_allowance_pending_queue_v2';
 const UI_KEY = 'disney_allowance_ui_v1';
 const NOTIF_PREF_KEY = 'vacation_allowance_notifs_v1';
+const NOTIF_KID_KEY = 'vacation_allowance_notif_kid_v1';
 const DAILY_SNAP_KEY = 'vacation_allowance_daily_snap_v1';
 const PBKDF2_ITERATIONS = 100000;
 const MAX_KIDS = 6;
@@ -346,7 +347,10 @@ let uiState = { activeTab: 'kid1', entryMode: 'spend' };
 let unsubscribeRoom = null;
 let isFlushing = false;
 let lastUndo = null;
-let knownBonusIds = new Set();
+let knownTxIds = new Set();
+let knownBannerText = '';
+let localSubmittedTxIds = new Set();
+let localSubmittedBannerText = '';
 let lastRenderedTab = null;
 let lastRenderedSig = '';
 let summaryOpen = false;
@@ -356,6 +360,7 @@ let latestRoomSnapshots = {};
 let latestRoomAlerts = {};
 let knownAlertIds = new Set();
 let notifsEnabled = false;
+let notifKidByRoom = {};
 let pendingKidBorrow = null;
 
 let pickerState = {
@@ -863,11 +868,11 @@ function triggerBonusCelebration(kidName, amount) {
   setTimeout(() => el.remove(), 2900);
 }
 
-function snapshotBonusIds(tracker) {
+function snapshotAllTxIds(tracker) {
   const ids = new Set();
   getKidOrder(tracker).forEach(k => {
     (tracker.kids[k]?.transactions || []).forEach(t => {
-      if (t.type === 'bonus') ids.add(t.id);
+      if (t && t.id) ids.add(t.id);
     });
   });
   return ids;
@@ -1063,6 +1068,12 @@ function loadNotifPref() {
   } catch (_) {
     notifsEnabled = false;
   }
+  try {
+    const raw = localStorage.getItem(NOTIF_KID_KEY);
+    notifKidByRoom = raw ? (JSON.parse(raw) || {}) : {};
+  } catch (_) {
+    notifKidByRoom = {};
+  }
 }
 
 function saveNotifPref(val) {
@@ -1072,8 +1083,63 @@ function saveNotifPref(val) {
   } catch (_) {}
 }
 
+function getNotifKidKey() {
+  if (!session || session.role !== 'kid') return '';
+  const raw = notifKidByRoom[session.roomId] || '';
+  if (raw && session.tracker && session.tracker.kids && session.tracker.kids[raw]) return raw;
+  return '';
+}
+
+function saveNotifKidKey(kidKey) {
+  if (!session) return;
+  notifKidByRoom[session.roomId] = kidKey || '';
+  try {
+    localStorage.setItem(NOTIF_KID_KEY, JSON.stringify(notifKidByRoom));
+  } catch (_) {}
+}
+
+function getNotifTargetLabel() {
+  if (!session) return '';
+  if (session.role === 'adult') return 'All kids + borrow requests + banners';
+  const k = getNotifKidKey();
+  if (k && session.tracker?.kids?.[k]?.name) {
+    return `${session.tracker.kids[k].name} only + announcements`;
+  }
+  return 'All kids + announcements';
+}
+
 function getActiveVapidKey() {
   return (session && session.tracker && session.tracker.fcmVapidKey) || DEFAULT_FCM_VAPID_KEY || '';
+}
+
+function renderNotifModal() {
+  if (!session) return;
+  const roleEl = document.getElementById('notifRoleSummary');
+  const kidSection = document.getElementById('notifKidSection');
+  const chipsEl = document.getElementById('notifKidChips');
+  const isKid = session.role === 'kid';
+
+  if (roleEl) {
+    roleEl.textContent = isKid
+      ? 'Kid View: choose your name below so this phone only alerts you for your own purchases, bonuses, gifts, and room announcements.'
+      : 'Parent View: this device receives all notifications—every kid’s purchases, bonuses, gifts, borrow requests, and room announcements.';
+  }
+  if (kidSection) {
+    kidSection.classList.toggle('hidden', !isKid);
+  }
+  if (isKid && chipsEl) {
+    const selected = getNotifKidKey();
+    const order = getKidOrder(session.tracker);
+    chipsEl.innerHTML = order.map(k => `
+      <button type="button" class="notif-kid-btn ${selected === k ? 'selected' : ''}" data-action="pick-notif-kid" data-kid="${esc(k)}">
+        ${esc(session.tracker.kids[k].name)}
+      </button>
+    `).join('') + `
+      <button type="button" class="notif-kid-btn ${!selected ? 'selected' : ''}" data-action="pick-notif-kid" data-kid="">
+        All Kids
+      </button>`;
+  }
+  updateNotifUi();
 }
 
 function updateNotifUi(customNote) {
@@ -1085,45 +1151,49 @@ function updateNotifUi(customNote) {
   if (topBtn) {
     topBtn.classList.toggle('active-notif', active);
     topBtn.textContent = active ? '🔔' : '🔕';
-    topBtn.title = active ? 'Notifications On (tap to mute)' : 'Notifications Off (tap to enable)';
+    topBtn.title = active
+      ? `Notifications On (${getNotifTargetLabel()})`
+      : 'Notifications Off (tap to configure)';
   }
 
-  const statusEl = document.getElementById('notifStatusText');
-  const btnEl = document.getElementById('settingsNotifBtn');
   const copyTokenBtn = document.getElementById('copyFcmTokenBtn');
   if (copyTokenBtn) {
     copyTokenBtn.classList.toggle('hidden', !(active && fcmRegisteredToken));
   }
-  if (statusEl && btnEl) {
-    if (customNote) {
-      statusEl.textContent = customNote;
-    } else if (!supported) {
-      statusEl.textContent = 'Browser notifications are unavailable here (on iOS, Add to Home Screen first).';
-      btnEl.disabled = true;
-      btnEl.textContent = 'Notifications Unavailable';
-      return;
-    } else if (perm === 'denied') {
-      statusEl.textContent = 'Blocked by browser/OS (permission: denied). On Android: long-press the app icon → App info → Notifications → Allow (or Chrome site settings → Notifications).';
-      btnEl.disabled = false;
-      btnEl.textContent = '🔔 Retry Notification Permission';
-      return;
-    } else if (active) {
-      const fcmNote = fcmRegisteredToken
-        ? ` • FCM Push active (${fcmRegisteredToken.slice(0, 8)}…)`
-        : (getActiveVapidKey() ? ' • FCM ready (tap Enable to register)' : ' • Live alerts active');
-      statusEl.textContent = `Enabled on this device${fcmNote}.`;
-      btnEl.disabled = false;
-      btnEl.textContent = '🔕 Mute Notifications on This Device';
-      return;
-    } else {
-      statusEl.textContent = 'Receive alerts when ⭐ Bonuses are awarded or Kids ask to borrow ahead.';
-      btnEl.disabled = false;
-      btnEl.textContent = '🔔 Enable Notifications on This Device';
-      return;
-    }
-    btnEl.disabled = false;
-    btnEl.textContent = active ? '🔕 Mute Notifications on This Device' : '🔔 Enable Notifications on This Device';
+
+  let statusMsg = '';
+  let btnLabel = active ? '🔕 Mute Notifications on This Device' : '🔔 Enable Notifications on This Device';
+  let btnDisabled = false;
+
+  if (customNote) {
+    statusMsg = customNote;
+  } else if (!supported) {
+    statusMsg = 'Browser notifications are unavailable here (on iOS, Add to Home Screen first).';
+    btnLabel = 'Notifications Unavailable';
+    btnDisabled = true;
+  } else if (perm === 'denied') {
+    statusMsg = 'Blocked by browser/OS (permission: denied). On Android: long-press the app icon → App info → Notifications → Allow (or Chrome site settings → Notifications).';
+    btnLabel = '🔔 Retry Notification Permission';
+  } else if (active) {
+    const fcmNote = fcmRegisteredToken ? ' • FCM Push active' : ' • Live alerts active';
+    const targetNote = session ? ` • ${getNotifTargetLabel()}` : '';
+    statusMsg = `Enabled on this device${fcmNote}${targetNote}.`;
+  } else {
+    statusMsg = session && session.role === 'kid'
+      ? `Off right now. Enable to get alerts for ${getNotifTargetLabel()}.`
+      : 'Receive alerts for purchases, ⭐ Bonuses, 🎁 Gifts, borrow requests, and room banners.';
   }
+
+  [
+    [document.getElementById('notifStatusText'), document.getElementById('settingsNotifBtn')],
+    [document.getElementById('notifModalStatusText'), document.getElementById('notifModalToggleBtn')]
+  ].forEach(([sEl, bEl]) => {
+    if (sEl) sEl.textContent = statusMsg;
+    if (bEl) {
+      bEl.disabled = btnDisabled;
+      bEl.textContent = btnLabel;
+    }
+  });
 }
 
 async function showLocalNotification(title, body, tag) {
@@ -1136,6 +1206,22 @@ async function showLocalNotification(title, body, tag) {
     }
     new Notification(title, { body, tag: tag || 'vacation-allowance' });
   } catch (_) {}
+}
+
+async function syncFcmTokenRecord() {
+  if (!session || !fcmRegisteredToken) return;
+  const user = await ensureFirebaseAuth();
+  if (!user) return;
+  try {
+    await set(ref(db, `rooms/${session.roomId}/fcmTokens/${user.uid}`), {
+      token: fcmRegisteredToken,
+      role: session.role,
+      kidKey: session.role === 'kid' ? getNotifKidKey() : '',
+      updatedAt: Date.now()
+    });
+  } catch (err) {
+    console.warn('[FCM] Failed to update token record:', err);
+  }
 }
 
 async function registerFcmIfConfigured(showFeedback = false) {
@@ -1170,14 +1256,7 @@ async function registerFcmIfConfigured(showFeedback = false) {
     );
     if (token) {
       fcmRegisteredToken = token;
-      const user = await ensureFirebaseAuth();
-      if (user) {
-        await set(ref(db, `rooms/${session.roomId}/fcmTokens/${user.uid}`), {
-          token,
-          role: session.role,
-          updatedAt: Date.now()
-        });
-      }
+      await syncFcmTokenRecord();
       updateNotifUi();
       if (showFeedback) toast('FCM Web Push registered for this device!');
       return true;
@@ -1541,7 +1620,8 @@ function startRealtimeSync() {
           return;
         }
 
-        const prevBonus = knownBonusIds;
+        const prevTxIds = knownTxIds;
+        const prevBannerText = knownBannerText;
         const prevAlerts = knownAlertIds;
         const incomingTracker = normalizeTracker(data.tracker || makeBlankTracker());
         const autoChanged = applyAutoDayIfNeeded(incomingTracker);
@@ -1550,21 +1630,50 @@ function startRealtimeSync() {
         const merged = { auth: data.auth || session.auth, tracker: incomingTracker };
         pending.forEach(item => applyMutationToState(merged, item.mut));
 
-        if (session.role === 'kid') {
-          getKidOrder(merged.tracker).forEach(k => {
-            (merged.tracker.kids[k]?.transactions || []).forEach(t => {
-              if (t.type === 'bonus' && !prevBonus.has(t.id)) {
-                triggerBonusCelebration(merged.tracker.kids[k].name, t.amount);
-                showLocalNotification(
-                  '⭐ Bonus Earned!',
-                  `${merged.tracker.kids[k].name} earned +${fmt(t.amount)}${t.note ? ` (${t.note})` : ''}!`,
-                  `bonus-${t.id}`
-                );
-              }
-            });
+        const isKid = session.role === 'kid';
+        const targetKidKey = isKid ? getNotifKidKey() : '';
+
+        getKidOrder(merged.tracker).forEach(k => {
+          const kidName = merged.tracker.kids[k]?.name || 'Kid';
+          const shouldNotifyKid = !isKid || !targetKidKey || targetKidKey === k;
+          (merged.tracker.kids[k]?.transactions || []).forEach(t => {
+            if (!t || !t.id || prevTxIds.has(t.id) || localSubmittedTxIds.has(t.id)) return;
+            if (!shouldNotifyKid) return;
+
+            const notePart = t.note ? ` (${t.note})` : '';
+            if (t.type === 'bonus') {
+              if (isKid) triggerBonusCelebration(kidName, t.amount);
+              showLocalNotification(
+                '⭐ Bonus Earned!',
+                `${kidName} earned +${fmt(t.amount)}${notePart}!`,
+                `tx-${t.id}`
+              );
+            } else if (t.type === 'gift') {
+              showLocalNotification(
+                '🎁 Gift Money Added!',
+                `${kidName} received +${fmt(t.amount)}${notePart}!`,
+                `tx-${t.id}`
+              );
+            } else {
+              showLocalNotification(
+                '🛍️ Purchase Logged',
+                `${kidName} spent ${fmt(t.amount)}${notePart}`,
+                `tx-${t.id}`
+              );
+            }
           });
+        });
+        knownTxIds = snapshotAllTxIds(merged.tracker);
+
+        const incomingBanner = (merged.tracker.bannerText || '').trim();
+        if (incomingBanner && incomingBanner !== prevBannerText && incomingBanner !== localSubmittedBannerText) {
+          const bIcon = merged.tracker.bannerIcon || '✨';
+          const bTitle = `${bIcon} ${merged.tracker.tripName || 'Room Announcement'}`;
+          toast(`${bIcon} ${incomingBanner}`);
+          showLocalNotification(bTitle, incomingBanner, `banner-${Date.now()}`);
         }
-        knownBonusIds = snapshotBonusIds(merged.tracker);
+        knownBannerText = incomingBanner;
+        if (incomingBanner === localSubmittedBannerText) localSubmittedBannerText = '';
 
         latestRoomSnapshots = data.snapshots || {};
         latestRoomAlerts = data.alerts || {};
@@ -1639,7 +1748,8 @@ async function pullTrackerFromCloud(showMsg) {
     latestRoomSnapshots = data.snapshots || {};
     latestRoomAlerts = data.alerts || {};
     knownAlertIds = new Set(Object.keys(latestRoomAlerts));
-    knownBonusIds = snapshotBonusIds(session.tracker);
+    knownTxIds = snapshotAllTxIds(session.tracker);
+    knownBannerText = (session.tracker.bannerText || '').trim();
     saveSession();
     render();
     renderAlertsBanner();
@@ -1736,7 +1846,8 @@ async function handleJoinRoomViaServer(roomId, password) {
   latestRoomSnapshots = payload.snapshots || {};
   latestRoomAlerts = payload.alerts || {};
   knownAlertIds = new Set(Object.keys(latestRoomAlerts));
-  knownBonusIds = snapshotBonusIds(tracker);
+  knownTxIds = snapshotAllTxIds(tracker);
+  knownBannerText = (tracker.bannerText || '').trim();
   saveSession();
   enterUnlockedApp();
   if (autoChanged) await persistAutoDayIfAdult(true);
@@ -1785,7 +1896,8 @@ async function handleJoinRoom(roomId, password) {
   latestRoomSnapshots = data.snapshots || {};
   latestRoomAlerts = data.alerts || {};
   knownAlertIds = new Set(Object.keys(latestRoomAlerts));
-  knownBonusIds = snapshotBonusIds(tracker);
+  knownTxIds = snapshotAllTxIds(tracker);
+  knownBannerText = (tracker.bannerText || '').trim();
   saveSession();
   enterUnlockedApp();
   if (autoChanged) await persistAutoDayIfAdult(true);
@@ -1875,7 +1987,8 @@ async function handleCreateRoom(roomId, adultPass, kidPass) {
   knownAlertIds = new Set();
   uiState.activeTab = kidOrder[0];
   saveUiState();
-  knownBonusIds = new Set();
+  knownTxIds = new Set();
+  knownBannerText = '';
   saveSession();
   enterUnlockedApp();
   saveCloudSnapshot('Initial Room Setup', 'auto-init', true);
@@ -2563,6 +2676,7 @@ async function handleTxSubmit(e) {
   noteEl.value = '';
   if (borrowCheck) borrowCheck.checked = false;
 
+  localSubmittedTxIds.add(tx.id);
   await enqueueMutation({ type: 'ADD_TX', kidKey: kKey, tx });
   toast(tx.type === 'bonus' ? 'Bonus added!' : (tx.type === 'gift' ? 'Gift added!' : 'Purchase logged!'));
 }
@@ -2616,6 +2730,7 @@ async function handleSplitSubmit(e) {
   amtEl.value = '';
   noteEl.value = '';
   if (borrowCheck) borrowCheck.checked = false;
+  entries.forEach(({ tx }) => localSubmittedTxIds.add(tx.id));
   await enqueueMutation({ type: 'ADD_SPLIT_TX', entries });
   toast('Split purchase logged!');
 }
@@ -2786,6 +2901,10 @@ document.getElementById('settingsForm').addEventListener('submit', async (e) => 
     await saveCloudSnapshot(`Before Settings Change (${todayLocalStr()})`, 'auto-pre-settings', true);
   }
 
+  if (bannerText && bannerText !== (session.tracker.bannerText || '').trim()) {
+    localSubmittedBannerText = bannerText;
+    dismissedBannerText = '';
+  }
   await enqueueMutation({ type: 'UPDATE_SETTINGS', settings, auth: newAuth });
   document.getElementById('settingsModal').classList.add('hidden');
   toast('Settings saved & synced');
@@ -2930,7 +3049,33 @@ document.addEventListener('click', async (e) => {
 
   if (action === 'lock-room') { lockApp(session.roomId); return; }
   if (action === 'sync-now') { await pullTrackerFromCloud(true); return; }
-  if (action === 'toggle-notifs') { await toggleDeviceNotifications(false); return; }
+  if (action === 'toggle-notifs') {
+    renderNotifModal();
+    document.getElementById('notifModal').classList.remove('hidden');
+    return;
+  }
+  if (action === 'close-notifs') {
+    document.getElementById('notifModal').classList.add('hidden');
+    return;
+  }
+  if (action === 'toggle-notif-state') {
+    await toggleDeviceNotifications(true);
+    renderNotifModal();
+    return;
+  }
+  if (action === 'pick-notif-kid') {
+    saveNotifKidKey(btn.dataset.kid || '');
+    renderNotifModal();
+    await syncFcmTokenRecord();
+    toast(`Alerts set to: ${getNotifTargetLabel()}`);
+    return;
+  }
+  if (action === 'dismiss-remote-banner') {
+    dismissedBannerText = getEffectiveBanner().text || '';
+    try { sessionStorage.setItem('va_dismissed_banner', dismissedBannerText); } catch (_) {}
+    renderRemoteBanner();
+    return;
+  }
   if (action === 'send-borrow-req') { await sendBorrowRequestAlert(); return; }
 
   if (action === 'tab') {
@@ -3019,10 +3164,6 @@ document.addEventListener('click', async (e) => {
     document.getElementById('editTxModal').classList.add('hidden');
   } else if (action === 'dismiss-alert') {
     await dismissRoomAlert(btn.dataset.id);
-  } else if (action === 'dismiss-remote-banner') {
-    dismissedBannerText = getEffectiveBanner().text || '';
-    try { sessionStorage.setItem('va_dismissed_banner', dismissedBannerText); } catch (_) {}
-    renderRemoteBanner();
   } else if (action === 'clear-banner') {
     const bInput = document.getElementById('setBannerText');
     if (bInput) bInput.value = '';
@@ -3173,7 +3314,8 @@ try {
       const tracker = normalizeTracker(parsed.tracker);
       const autoChanged = applyAutoDayIfNeeded(tracker);
       session = { roomId: parsed.roomId, role: parsed.role, auth: parsed.auth, tracker };
-      knownBonusIds = snapshotBonusIds(tracker);
+      knownTxIds = snapshotAllTxIds(tracker);
+      knownBannerText = (tracker.bannerText || '').trim();
       saveSession();
       enterUnlockedApp();
       if (session.role === 'adult' && session.auth && session.auth.adultHash) {

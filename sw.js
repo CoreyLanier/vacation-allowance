@@ -1,5 +1,5 @@
-const CACHE_NAME = 'vacation-allowance-v13';
-const CORE_ASSETS = ['./', './index.html', './styles.css?v=13', './app.js?v=13', './manifest.json'];
+const CACHE_NAME = 'vacation-allowance-v14';
+const CORE_ASSETS = ['./', './index.html', './styles.css?v=14', './app.js?v=14', './manifest.json'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
