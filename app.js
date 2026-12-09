@@ -1500,35 +1500,39 @@ async function flushQueue() {
     const hasDayMut = roomQ.some(i => i.mut.type === 'SET_DAY' || i.mut.type === 'UPDATE_SETTINGS');
 
     const txResult = await withTimeout(
-      runTransaction(roomRef(session.roomId), (remote) => {
-        if (remote === null) return remote;
-        if (!remote.auth && !remote.tracker) return; // abort
+      runTransaction(
+        roomRef(session.roomId),
+        (remote) => {
+          if (remote === null) return remote;
+          if (!remote.auth && !remote.tracker) return; // abort
 
-        const merged = {
-          auth: remote.auth || session.auth,
-          tracker: normalizeTracker(remote.tracker || makeBlankTracker())
-        };
-        if (!hasDayMut) applyAutoDayIfNeeded(merged.tracker);
-        roomQ.forEach(item => applyMutationToState(merged, item.mut));
+          const merged = {
+            auth: remote.auth || session.auth,
+            tracker: normalizeTracker(remote.tracker || makeBlankTracker())
+          };
+          if (!hasDayMut) applyAutoDayIfNeeded(merged.tracker);
+          roomQ.forEach(item => applyMutationToState(merged, item.mut));
 
-        const nextRoom = {
-          ...remote,
-          updatedAt: Date.now(),
-          tracker: merged.tracker
-        };
-        if (remote.auth) {
-          const adultPasswordChanged = merged.auth && merged.auth.adultHash !== remote.auth.adultHash;
-          let nextAdultUids = adultPasswordChanged ? {} : { ...(remote.adultUids || {}) };
-          if (uid && merged.auth && merged.auth.adultHash) {
-            nextAdultUids[uid] = merged.auth.adultHash;
+          const nextRoom = {
+            ...remote,
+            updatedAt: Date.now(),
+            tracker: merged.tracker
+          };
+          if (remote.auth) {
+            const adultPasswordChanged = merged.auth && merged.auth.adultHash !== remote.auth.adultHash;
+            let nextAdultUids = adultPasswordChanged ? {} : { ...(remote.adultUids || {}) };
+            if (uid && merged.auth && merged.auth.adultHash) {
+              nextAdultUids[uid] = merged.auth.adultHash;
+            }
+            nextRoom.auth = merged.auth;
+            if (Object.keys(nextAdultUids).length) {
+              nextRoom.adultUids = nextAdultUids;
+            }
           }
-          nextRoom.auth = merged.auth;
-          if (Object.keys(nextAdultUids).length) {
-            nextRoom.adultUids = nextAdultUids;
-          }
-        }
-        return nextRoom;
-      }),
+          return nextRoom;
+        },
+        { applyLocally: false }
+      ),
       RTDB_TIMEOUT_MS,
       'Saving room changes'
     );
@@ -1613,10 +1617,20 @@ function startRealtimeSync() {
         if (!session || session.roomId !== activeRoomId) return;
         const data = snapshot.val();
         if (!data || (!data.auth && !data.tracker)) {
-          lockApp(
-            activeRoomId,
-            `Room "${activeRoomId}" was not found in the vacation-allowance database. Create a new room or double-check the Room ID.`
-          );
+          // Verify directly against Firebase before locking out so transient local/cache null events never boot the user
+          if (navigator.onLine === false) return;
+          readRoomOnce(activeRoomId, 'Verifying room')
+            .then((verifySnap) => {
+              if (!session || session.roomId !== activeRoomId) return;
+              const verified = verifySnap.val();
+              if (!verified || (!verified.auth && !verified.tracker)) {
+                lockApp(
+                  activeRoomId,
+                  `Room "${activeRoomId}" was not found in the vacation-allowance database. Create a new room or double-check the Room ID.`
+                );
+              }
+            })
+            .catch(() => {});
           return;
         }
 
@@ -1730,6 +1744,10 @@ async function pullTrackerFromCloud(showMsg) {
     const snap = await readRoomOnce(session.roomId, 'Loading room');
     const data = snap.val();
     if (!data || (!data.auth && !data.tracker)) {
+      if (navigator.onLine === false) {
+        setStatus(`Room ${session.roomId} • Offline`, 'warn');
+        return;
+      }
       lockApp(
         session.roomId,
         `Room "${session.roomId}" was not found in the vacation-allowance database. Create a new room or double-check the Room ID.`
