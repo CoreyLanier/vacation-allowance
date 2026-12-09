@@ -260,24 +260,34 @@ async function ensureFirebaseAuth() {
     return firebaseAuth.currentUser;
   }
   if (!authSignInPromise) {
-    authSignInPromise = withTimeout(signInAnonymously(firebaseAuth), 10000, 'Firebase Anonymous Auth')
-      .then((cred) => {
+    authSignInPromise = (async () => {
+      try {
+        if (typeof firebaseAuth.authStateReady === 'function') {
+          await withTimeout(firebaseAuth.authStateReady(), 5000, 'Restoring auth session').catch(() => {});
+        }
+        if (firebaseAuth.currentUser) {
+          firebaseAuthState.status = 'ok';
+          firebaseAuthState.uid = firebaseAuth.currentUser.uid;
+          firebaseAuthState.error = null;
+          renderSecurityDiagnostics();
+          return firebaseAuth.currentUser;
+        }
+        const cred = await withTimeout(signInAnonymously(firebaseAuth), 10000, 'Firebase Anonymous Auth');
         firebaseAuthState.status = 'ok';
         firebaseAuthState.uid = cred.user.uid;
         firebaseAuthState.error = null;
         renderSecurityDiagnostics();
         return cred.user;
-      })
-      .catch((err) => {
+      } catch (err) {
         firebaseAuthState.status = 'error';
         firebaseAuthState.error = formatFirebaseError(err, false);
         console.warn('[Auth] Anonymous sign-in unavailable:', err);
         renderSecurityDiagnostics();
         return null;
-      })
-      .finally(() => {
+      } finally {
         authSignInPromise = null;
-      });
+      }
+    })();
   }
   return authSignInPromise;
 }
@@ -304,12 +314,12 @@ async function revokeAdultUidAccess(roomId) {
   } catch (_) {}
 }
 
-async function readRoomOnce(roomId, label) {
+async function readRoomOnce(roomId, label, allowLocalFallback = true) {
   await ensureFirebaseAuth();
   try {
     return await withTimeout(get(roomRef(roomId)), RTDB_TIMEOUT_MS, label);
   } catch (err) {
-    if (/client is offline/i.test(err?.message || '') && navigator.onLine !== false) {
+    if (allowLocalFallback && /client is offline/i.test(err?.message || '') && navigator.onLine !== false) {
       return await withTimeout(
         new Promise((resolve, reject) => {
           onValue(roomRef(roomId), resolve, reject, { onlyOnce: true });
@@ -319,6 +329,23 @@ async function readRoomOnce(roomId, label) {
       );
     }
     throw err;
+  }
+}
+
+async function confirmRoomTrulyMissing(roomId) {
+  if (navigator.onLine === false) return false;
+  try {
+    const first = await readRoomOnce(roomId, 'Verifying room', false);
+    const d1 = first.val();
+    if (first.exists() && d1 && (d1.auth || d1.tracker)) return false;
+    await new Promise(r => setTimeout(r, 1500));
+    if (navigator.onLine === false) return false;
+    const second = await readRoomOnce(roomId, 'Verifying room', false);
+    const d2 = second.val();
+    return !second.exists() || !d2 || (!d2.auth && !d2.tracker);
+  } catch (_) {
+    // Any network, auth, or timeout issue means we cannot prove the room is gone — keep the user signed in
+    return false;
   }
 }
 
@@ -1617,20 +1644,14 @@ function startRealtimeSync() {
         if (!session || session.roomId !== activeRoomId) return;
         const data = snapshot.val();
         if (!data || (!data.auth && !data.tracker)) {
-          // Verify directly against Firebase before locking out so transient local/cache null events never boot the user
-          if (navigator.onLine === false) return;
-          readRoomOnce(activeRoomId, 'Verifying room')
-            .then((verifySnap) => {
-              if (!session || session.roomId !== activeRoomId) return;
-              const verified = verifySnap.val();
-              if (!verified || (!verified.auth && !verified.tracker)) {
-                lockApp(
-                  activeRoomId,
-                  `Room "${activeRoomId}" was not found in the vacation-allowance database. Create a new room or double-check the Room ID.`
-                );
-              }
-            })
-            .catch(() => {});
+          // Verify directly against Firebase twice (bypassing local cache) before ever locking out
+          confirmRoomTrulyMissing(activeRoomId).then((trulyMissing) => {
+            if (!trulyMissing || !session || session.roomId !== activeRoomId) return;
+            lockApp(
+              activeRoomId,
+              `Room "${activeRoomId}" was not found in the vacation-allowance database. Create a new room or double-check the Room ID.`
+            );
+          });
           return;
         }
 
@@ -1744,8 +1765,9 @@ async function pullTrackerFromCloud(showMsg) {
     const snap = await readRoomOnce(session.roomId, 'Loading room');
     const data = snap.val();
     if (!data || (!data.auth && !data.tracker)) {
-      if (navigator.onLine === false) {
-        setStatus(`Room ${session.roomId} • Offline`, 'warn');
+      const trulyMissing = await confirmRoomTrulyMissing(session.roomId);
+      if (!trulyMissing) {
+        setStatus(`Room ${session.roomId} • Reconnecting...`, 'warn');
         return;
       }
       lockApp(
@@ -3295,9 +3317,8 @@ document.addEventListener('visibilitychange', () => {
     if (session) {
       const autoChanged = applyAutoDayIfNeeded(session.tracker);
       if (autoChanged) persistAutoDayIfAdult(true);
-      flushQueue();
       pullTrackerFromCloud(false);
-      startRealtimeSync();
+      if (!unsubscribeRoom) startRealtimeSync();
     }
   }
 });
