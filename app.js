@@ -2783,6 +2783,14 @@ document.addEventListener('visibilitychange', () => {
 });
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController && !swReloaded) {
+      swReloaded = true;
+      window.location.reload();
+    }
+  });
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
     .then((reg) => {
       swRegistration = reg;

@@ -1,5 +1,5 @@
-const CACHE_NAME = 'vacation-allowance-v7';
-const CORE_ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.json'];
+const CACHE_NAME = 'vacation-allowance-v8';
+const CORE_ASSETS = ['./', './index.html', './styles.css?v=8', './app.js?v=8', './manifest.json'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -26,7 +26,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();
