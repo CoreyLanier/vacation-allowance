@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Vacation Allowance" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230f172a'/><text y='.9em' x='50%' text-anchor='middle' font-size='68'>✈️</text></svg>" />
+  <title>Vacation Allowance Tracker</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="appShell" class="hidden">
+    <div class="topbar">
+      <div style="min-width:0;">
+        <div class="title" id="appTitle" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">✈️ Vacation Allowance</div>
+        <div class="subtitle"><span id="syncDot" class="dot"></span><span id="syncStatus">Locked</span></div>
+      </div>
+      <div style="display:flex; gap:6px; flex-shrink:0;">
+        <button class="icon-btn" data-action="sync-now">↻ Sync</button>
+        <button class="icon-btn" data-action="open-settings">⚙️ Room</button>
+        <button class="icon-btn" data-action="lock-room">🔒 Lock</button>
+      </div>
+    </div>
+
+    <div class="day-bar">
+      <div>
+        <div style="font-weight:700; font-size:0.92rem;" id="dayLabel">Trip Day 1 of 6</div>
+        <div style="font-size:0.75rem; color:var(--muted);" id="unlockSub">$25.00 base unlocked so far</div>
+      </div>
+      <div class="day-controls" id="dayControls">
+        <button class="step-btn" data-action="day-dec" aria-label="Previous day">−</button>
+        <button class="step-btn" data-action="day-inc" aria-label="Next day">+</button>
+      </div>
+    </div>
+
+    <div class="tabs" id="tabsBar"></div>
+
+    <div id="mainView"></div>
+  </div>
+
+  <!-- Room ID + Separate Adult & Kid Password Gate -->
+  <div id="authGate" class="modal-backdrop">
+    <div class="modal">
+      <div style="margin-bottom:12px;">
+        <div style="font-size:1.15rem; font-weight:800;">✈️ Vacation Allowance</div>
+        <div style="font-size:0.8rem; color:var(--muted); margin-top:2px;">
+          Join an existing trip room or customize a new one.
+        </div>
+      </div>
+
+      <div class="mode-row two-col">
+        <button type="button" class="mode-btn spend-active" id="gateTabJoin" data-action="gate-tab" data-mode="join">Join Existing Room</button>
+        <button type="button" class="mode-btn" id="gateTabCreate" data-action="gate-tab" data-mode="create">Create New Room</button>
+      </div>
+
+      <form id="authForm">
+        <div class="field">
+          <label for="gateRoomId">Room ID</label>
+          <input type="text" id="gateRoomId" placeholder="e.g. FAMILY2026" autocomplete="off" required />
+        </div>
+
+        <div id="joinFields">
+          <div class="field">
+            <label for="gatePassword">Password (Adult or Kid)</label>
+            <div class="pass-wrap">
+              <input type="password" id="gatePassword" placeholder="Enter Adult or Kid password" />
+              <button type="button" class="pass-toggle" data-action="toggle-pass" data-target="gatePassword">Show</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="createFields" class="hidden">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div class="field">
+              <label for="createAdultPass">Adult Password</label>
+              <div class="pass-wrap">
+                <input type="password" id="createAdultPass" placeholder="Min 4 chars" />
+                <button type="button" class="pass-toggle" data-action="toggle-pass" data-target="createAdultPass">Show</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="createKidPass">Kid Password</label>
+              <div class="pass-wrap">
+                <input type="password" id="createKidPass" placeholder="Read-only" />
+                <button type="button" class="pass-toggle" data-action="toggle-pass" data-target="createKidPass">Show</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-label">Trip Branding</div>
+          <div style="display:grid; grid-template-columns:1fr 86px; gap:8px;">
+            <div class="field">
+              <label for="createTripName">Trip Name</label>
+              <input type="text" id="createTripName" placeholder="e.g. Summer Cruise" value="Vacation Allowance" />
+            </div>
+            <div class="field">
+              <label for="createCurrency">Currency</label>
+              <select id="createCurrency">
+                <option value="$">$ USD</option>
+                <option value="€">€ EUR</option>
+                <option value="£">£ GBP</option>
+                <option value="¥">¥ JPY</option>
+                <option value="C$">C$ CAD</option>
+                <option value="A$">A$ AUD</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Trip Icon</label>
+            <div class="picker-row" id="createIconPicker"></div>
+          </div>
+
+          <div class="field">
+            <label>Accent Color</label>
+            <div class="picker-row" id="createColorPicker"></div>
+          </div>
+
+          <div class="section-label">Budget Rules</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div class="field">
+              <label for="createBudgetMode">Allowance Style</label>
+              <select id="createBudgetMode">
+                <option value="daily">Daily Unlock</option>
+                <option value="lump">Lump Sum (Day 1)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="createDaily">Default Daily Amount</label>
+              <input type="number" id="createDaily" value="25" min="0" step="1" />
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div class="field">
+              <label for="createDays">Total Trip Days</label>
+              <input type="number" id="createDays" value="6" min="1" step="1" />
+            </div>
+            <div class="field">
+              <label for="createStartDate">Start Date (optional)</label>
+              <input type="date" id="createStartDate" />
+            </div>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="createAllowBorrow" checked />
+            <span>Allow borrowing ahead from future days (with adult approval)</span>
+          </label>
+
+          <div class="section-label">Kids (1–6)</div>
+          <div id="createRoster"></div>
+          <button type="button" class="secondary-btn" data-action="add-roster-row" data-scope="create" style="margin-bottom:10px;">+ Add Another Kid</button>
+        </div>
+
+        <div id="gateError" class="err-text hidden"></div>
+        <button type="submit" id="gateSubmitBtn" class="submit-btn">Unlock Room</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Adult Settings & Backup Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <strong style="font-size:1.05rem;">Room Settings &amp; Backup</strong>
+        <button class="icon-btn" data-action="close-settings">✕</button>
+      </div>
+
+      <form id="settingsForm">
+        <div class="section-label" style="margin-top:4px; border-top:none; padding-top:0;">Trip Branding</div>
+        <div style="display:grid; grid-template-columns:1fr 86px; gap:8px;">
+          <div class="field"><label>Trip Name</label><input type="text" id="setTripName" placeholder="e.g. Disney World" /></div>
+          <div class="field">
+            <label>Currency</label>
+            <select id="setCurrency">
+              <option value="$">$ USD</option>
+              <option value="€">€ EUR</option>
+              <option value="£">£ GBP</option>
+              <option value="¥">¥ JPY</option>
+              <option value="C$">C$ CAD</option>
+              <option value="A$">A$ AUD</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Trip Icon</label>
+          <div class="picker-row" id="setIconPicker"></div>
+        </div>
+
+        <div class="field">
+          <label>Accent Color</label>
+          <div class="picker-row" id="setColorPicker"></div>
+        </div>
+
+        <div class="section-label">Budget &amp; Schedule</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div class="field">
+            <label>Allowance Style</label>
+            <select id="setBudgetMode">
+              <option value="daily">Daily Unlock</option>
+              <option value="lump">Lump Sum (Day 1)</option>
+            </select>
+          </div>
+          <div class="field"><label>Default Daily</label><input type="number" id="setDaily" step="1" min="0" /></div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+          <div class="field"><label>Total Days</label><input type="number" id="setDays" step="1" min="1" /></div>
+          <div class="field"><label>Current Day</label><input type="number" id="setCurrDay" step="1" min="1" /></div>
+          <div class="field"><label>Start Date</label><input type="date" id="setStartDate" /></div>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="setAllowBorrow" />
+          <span>Allow borrowing ahead from future days</span>
+        </label>
+
+        <div class="section-label">Kids &amp; Custom Daily Rates</div>
+        <div style="font-size:0.74rem; color:var(--muted); margin-bottom:6px;">Leave custom daily rate blank to use the room default.</div>
+        <div id="settingsRoster"></div>
+        <button type="button" class="secondary-btn" data-action="add-roster-row" data-scope="settings" style="margin-bottom:10px;">+ Add Another Kid</button>
+
+        <div class="section-label">Passwords (optional)</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div class="field">
+            <label>New Adult Password</label>
+            <div class="pass-wrap">
+              <input type="password" id="setNewAdultPass" placeholder="Leave blank" />
+              <button type="button" class="pass-toggle" data-action="toggle-pass" data-target="setNewAdultPass">Show</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>New Kid Password</label>
+            <div class="pass-wrap">
+              <input type="password" id="setNewKidPass" placeholder="Leave blank" />
+              <button type="button" class="pass-toggle" data-action="toggle-pass" data-target="setNewKidPass">Show</button>
+            </div>
+          </div>
+        </div>
+
+        <button type="submit" class="submit-btn">Save &amp; Sync</button>
+      </form>
+
+      <button type="button" class="secondary-btn" data-action="copy-invite" style="margin-top:10px;">🔗 Copy Room Invite Link</button>
+
+      <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
+        <label style="display:block; font-size:0.78rem; color:var(--muted); margin-bottom:6px;">Backup / Restore JSON</label>
+        <label class="secondary-btn file-btn" for="jsonFileInput">📁 Upload JSON File</label>
+        <input type="file" id="jsonFileInput" accept=".json,.txt,application/json,text/plain" class="hidden" />
+        <textarea id="backupBox" rows="3" style="margin-top:8px;" placeholder="Or paste JSON backup text here and tap Import JSON..."></textarea>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button type="button" class="secondary-btn" data-action="export-json">Export JSON</button>
+          <button type="button" class="secondary-btn" data-action="import-json">Import JSON</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Transaction Modal -->
+  <div id="editTxModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <strong style="font-size:1.05rem;">Edit Entry</strong>
+        <button class="icon-btn" data-action="close-edit-tx">✕</button>
+      </div>
+      <form id="editTxForm">
+        <input type="hidden" id="editTxKid" />
+        <input type="hidden" id="editTxId" />
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div class="field">
+            <label>Type</label>
+            <select id="editTxType">
+              <option value="spend">Purchase (−)</option>
+              <option value="bonus">⭐ Bonus (+)</option>
+              <option value="gift">🎁 Gift / Cash (+)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Trip Day</label>
+            <input type="number" id="editTxDay" min="1" step="1" required />
+          </div>
+        </div>
+        <div class="field">
+          <label>Amount</label>
+          <input type="number" id="editTxAmt" step="0.01" min="0.01" inputmode="decimal" required />
+        </div>
+        <div class="field">
+          <label>Note</label>
+          <input type="text" id="editTxNote" placeholder="Item or reason" />
+        </div>
+        <label id="editSplitWrap" class="checkbox-row hidden">
+          <input type="checkbox" id="editSplitSync" checked />
+          <span id="editSplitLabel">Also apply changes to linked split entries</span>
+        </label>
+        <button type="submit" class="submit-btn">Save Changes</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Linked Split Delete Choice Modal -->
+  <div id="splitDelModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <strong style="font-size:1.05rem;">Delete Split Purchase?</strong>
+        <button class="icon-btn" data-action="close-split-del">✕</button>
+      </div>
+      <p id="splitDelMsg" style="font-size:0.86rem; color:var(--muted); margin:0 0 14px; line-height:1.4;"></p>
+      <button type="button" class="submit-btn danger" data-action="confirm-del-split" data-scope="all">Delete All Linked Halves</button>
+      <button type="button" class="secondary-btn" data-action="confirm-del-split" data-scope="single" id="splitDelSingleBtn">Delete This Entry Only</button>
+      <button type="button" class="secondary-btn" data-action="close-split-del">Cancel</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
