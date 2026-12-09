@@ -1,5 +1,5 @@
-const CACHE_NAME = 'vacation-allowance-v11';
-const CORE_ASSETS = ['./', './index.html', './styles.css?v=11', './app.js?v=11', './manifest.json'];
+const CACHE_NAME = 'vacation-allowance-v13';
+const CORE_ASSETS = ['./', './index.html', './styles.css?v=13', './app.js?v=13', './manifest.json'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -22,7 +22,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Never intercept cross-origin requests (Firebase RTDB, Auth, App Check, FCM, reCAPTCHA, gstatic)
+  // Never intercept cross-origin requests (Firebase RTDB, Auth, App Check, Remote Config, Functions, FCM, reCAPTCHA, gstatic)
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
@@ -44,7 +44,7 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Optional Firebase Cloud Messaging / Web Push background notifications
+// Firebase Cloud Messaging / Web Push background notifications (works on Spark & Blaze)
 self.addEventListener('push', (event) => {
   let payload = {};
   try {
@@ -54,16 +54,25 @@ self.addEventListener('push', (event) => {
   }
 
   const notif = payload.notification || payload.data || {};
-  const title = notif.title || '✈️ Vacation Allowance';
-  const body = notif.body || 'Your trip allowance was updated.';
-  const tag = notif.tag || 'vacation-allowance-push';
+  const data = payload.data || {};
+  const title = String(notif.title || data.title || '✈️ Vacation Allowance');
+  const body = String(notif.body || data.body || 'Your trip allowance was updated.');
+  const tag = String(data.tag || notif.tag || payload.fcmMessageId || 'vacation-allowance-push');
+
+  // Keep click target strictly same-origin
+  let safeUrl = './';
+  const rawUrl = data.url || notif.click_action || './';
+  try {
+    const resolved = new URL(rawUrl, self.location.origin);
+    if (resolved.origin === self.location.origin) safeUrl = resolved.href;
+  } catch (_) {}
 
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
       tag,
       renotify: true,
-      data: { url: notif.url || './index.html' }
+      data: { url: safeUrl }
     })
   );
 });

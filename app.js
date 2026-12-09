@@ -19,6 +19,11 @@ import {
   onValue,
   runTransaction
 } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js';
+import {
+  getRemoteConfig,
+  fetchAndActivate,
+  getValue as getRemoteConfigValue
+} from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-remote-config.js';
 
 const firebaseConfig = {
   apiKey: "AIzaSyD1wn5hRSpNDG5WEgl2UWxkIXGGDYJMbaI",
@@ -39,10 +44,26 @@ const MAX_SNAPSHOTS = 10;
 const firebaseApp = initializeApp(firebaseConfig);
 const appCheckState = { status: 'init', error: null, lastVerifiedAt: 0 };
 const firebaseAuthState = { status: 'init', uid: null, error: null };
+const remoteConfigState = { status: 'defaults', error: null, lastFetchedAt: 0 };
+const REMOTE_CONFIG_DEFAULTS = {
+  banner_text: '',
+  banner_icon: '✨',
+  banner_style: 'accent',
+  accent_override: '',
+  enable_kid_calculator: true,
+  enable_borrow_requests: true,
+  enable_split_purchases: true,
+  enable_cloud_snapshots: true,
+  use_server_auth_function: false
+};
+const remoteFlags = { ...REMOTE_CONFIG_DEFAULTS };
+let remoteConfigInstance = null;
+let dismissedBannerText = '';
 let appCheckInstance = null;
 let swRegistration = null;
 let fcmMessaging = null;
 let fcmRegisteredToken = '';
+let firebaseFunctionsInstance = null;
 
 function formatFirebaseError(err, includeAppCheckHint = true) {
   const code = err?.code || err?.name || '';
@@ -154,6 +175,69 @@ try {
 
 const firebaseAuth = getAuth(firebaseApp);
 const db = getDatabase(firebaseApp);
+
+function readRemoteConfigValues() {
+  if (!remoteConfigInstance) return;
+  try {
+    remoteFlags.banner_text = getRemoteConfigValue(remoteConfigInstance, 'banner_text').asString().trim();
+    remoteFlags.banner_icon = getRemoteConfigValue(remoteConfigInstance, 'banner_icon').asString().trim() || '✨';
+    const rawStyle = getRemoteConfigValue(remoteConfigInstance, 'banner_style').asString().trim().toLowerCase();
+    remoteFlags.banner_style = ['accent', 'green', 'amber', 'purple'].includes(rawStyle) ? rawStyle : 'accent';
+    remoteFlags.accent_override = getRemoteConfigValue(remoteConfigInstance, 'accent_override').asString().trim();
+    remoteFlags.enable_kid_calculator = getRemoteConfigValue(remoteConfigInstance, 'enable_kid_calculator').asBoolean();
+    remoteFlags.enable_borrow_requests = getRemoteConfigValue(remoteConfigInstance, 'enable_borrow_requests').asBoolean();
+    remoteFlags.enable_split_purchases = getRemoteConfigValue(remoteConfigInstance, 'enable_split_purchases').asBoolean();
+    remoteFlags.enable_cloud_snapshots = getRemoteConfigValue(remoteConfigInstance, 'enable_cloud_snapshots').asBoolean();
+    remoteFlags.use_server_auth_function = getRemoteConfigValue(remoteConfigInstance, 'use_server_auth_function').asBoolean();
+  } catch (err) {
+    console.warn('[Remote Config] Parse failed:', err);
+  }
+}
+
+async function refreshRemoteConfig(force = false) {
+  if (!remoteConfigInstance) return false;
+  try {
+    remoteConfigInstance.settings.minimumFetchIntervalMillis = force ? 0 : 60000;
+    await withTimeout(fetchAndActivate(remoteConfigInstance), 8000, 'Remote Config');
+    readRemoteConfigValues();
+    remoteConfigState.status = 'ok';
+    remoteConfigState.error = null;
+    remoteConfigState.lastFetchedAt = Date.now();
+    renderSecurityDiagnostics();
+    renderRemoteBanner();
+    if (session) {
+      applyTheme(session.tracker.accentColor);
+      render(true);
+    } else if (remoteFlags.accent_override) {
+      applyTheme('sky');
+    }
+    return true;
+  } catch (err) {
+    remoteConfigState.status = 'defaults';
+    remoteConfigState.error = formatFirebaseError(err, false);
+    console.warn('[Remote Config] Fetch skipped/failed (using defaults):', err);
+    renderSecurityDiagnostics();
+    return false;
+  }
+}
+
+try {
+  remoteConfigInstance = getRemoteConfig(firebaseApp);
+  remoteConfigInstance.defaultConfig = { ...REMOTE_CONFIG_DEFAULTS };
+  remoteConfigInstance.settings.minimumFetchIntervalMillis = 60000;
+  remoteConfigInstance.settings.fetchTimeoutMillis = 8000;
+  readRemoteConfigValues();
+} catch (err) {
+  console.warn('[Remote Config] Init unavailable:', err);
+}
+
+async function getCallableFunction(name) {
+  const mod = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-functions.js');
+  if (!firebaseFunctionsInstance) {
+    firebaseFunctionsInstance = mod.getFunctions(firebaseApp, 'us-central1');
+  }
+  return mod.httpsCallable(firebaseFunctionsInstance, name);
+}
 
 onAuthStateChanged(firebaseAuth, (user) => {
   if (user) {
@@ -291,12 +375,82 @@ function parseNonNegNumber(val, fallback) {
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
+function hexToRgba(hex, alpha) {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function isValidHexColor(val) {
+  return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim());
+}
+
+function getEffectiveFeatures() {
+  const f = (session && session.tracker && session.tracker.features) || {};
+  return {
+    enableKidCalculator: f.enableKidCalculator !== false && remoteFlags.enable_kid_calculator !== false,
+    enableBorrowRequests: f.enableBorrowRequests !== false && remoteFlags.enable_borrow_requests !== false,
+    enableSplitPurchases: f.enableSplitPurchases !== false && remoteFlags.enable_split_purchases !== false,
+    enableCloudSnapshots: f.enableCloudSnapshots !== false && remoteFlags.enable_cloud_snapshots !== false
+  };
+}
+
+function getEffectiveBanner() {
+  const t = session && session.tracker;
+  const roomText = (t && typeof t.bannerText === 'string' ? t.bannerText : '').trim();
+  if (roomText) {
+    const rawStyle = String(t.bannerStyle || 'accent').toLowerCase();
+    return {
+      text: roomText,
+      icon: (t.bannerIcon || '✨').trim() || '✨',
+      style: ['accent', 'green', 'amber', 'purple'].includes(rawStyle) ? rawStyle : 'accent'
+    };
+  }
+  const remoteText = (remoteFlags.banner_text || '').trim();
+  if (remoteText) {
+    return {
+      text: remoteText,
+      icon: remoteFlags.banner_icon || '✨',
+      style: remoteFlags.banner_style || 'accent'
+    };
+  }
+  return { text: '', icon: '✨', style: 'accent' };
+}
+
 function applyTheme(accentKey) {
-  const theme = ACCENTS[accentKey] || ACCENTS.sky;
+  const override = (remoteFlags.accent_override || '').trim();
+  const chosen = override || (accentKey || 'sky');
   const root = document.documentElement.style;
+  if (isValidHexColor(chosen)) {
+    const hex = chosen.trim();
+    root.setProperty('--accent', hex);
+    root.setProperty('--accent-ink', '#0f172a');
+    root.setProperty('--accent-soft', hexToRgba(hex, 0.16));
+    return;
+  }
+  const key = String(chosen).toLowerCase();
+  const theme = ACCENTS[key] || ACCENTS.sky;
   root.setProperty('--accent', theme.hex);
   root.setProperty('--accent-ink', theme.ink);
   root.setProperty('--accent-soft', theme.soft);
+}
+
+function renderRemoteBanner() {
+  const host = document.getElementById('remoteBanner');
+  if (!host) return;
+  const { text, icon, style } = getEffectiveBanner();
+  if (!text || text === dismissedBannerText) {
+    host.innerHTML = '';
+    return;
+  }
+  const styleClass = style && style !== 'accent' ? ` style-${style}` : '';
+  host.innerHTML = `
+    <div class="remote-banner${styleClass}">
+      <span>${esc(icon)} ${esc(text)}</span>
+      <button type="button" class="remote-banner-close" data-action="dismiss-remote-banner" aria-label="Dismiss announcement">✕</button>
+    </div>`;
 }
 
 function renderPickers(scope) {
@@ -314,6 +468,17 @@ function renderPickers(scope) {
         style="background:${val.hex};" aria-label="${key}"
         data-action="pick-color" data-scope="${scope}" data-val="${key}"></button>
     `).join('');
+  }
+  if (scope === 'settings') {
+    const customInput = document.getElementById('setCustomAccent');
+    const chip = customInput?.closest('.custom-color-chip');
+    const isCustom = isValidHexColor(pickerState.settings.color);
+    if (customInput) {
+      customInput.value = isCustom
+        ? pickerState.settings.color
+        : (ACCENTS[pickerState.settings.color]?.hex || '#38bdf8');
+    }
+    if (chip) chip.classList.toggle('selected', isCustom);
   }
 }
 
@@ -519,10 +684,15 @@ function normalizeTracker(parsed) {
       };
     });
 
+    const rawFeatures = (parsed.features && typeof parsed.features === 'object') ? parsed.features : {};
+    const rawAccent = typeof parsed.accentColor === 'string' ? parsed.accentColor.trim() : 'sky';
+    const validAccent = ACCENTS[rawAccent] || isValidHexColor(rawAccent) ? rawAccent : 'sky';
+    const rawBannerStyle = String(parsed.bannerStyle || 'accent').toLowerCase();
+
     return {
       tripName: parsed.tripName || 'Vacation Allowance',
       tripIcon: parsed.tripIcon || '✈️',
-      accentColor: ACCENTS[parsed.accentColor] ? parsed.accentColor : 'sky',
+      accentColor: validAccent,
       currency: parsed.currency || '$',
       budgetMode: parsed.budgetMode === 'lump' ? 'lump' : 'daily',
       allowBorrow: parsed.allowBorrow !== false,
@@ -532,6 +702,15 @@ function normalizeTracker(parsed) {
       tripStartDate: parsed.tripStartDate || '',
       dayOverrideDate: parsed.dayOverrideDate || '',
       fcmVapidKey: typeof parsed.fcmVapidKey === 'string' ? parsed.fcmVapidKey.trim() : '',
+      bannerText: typeof parsed.bannerText === 'string' ? parsed.bannerText.trim().slice(0, 120) : '',
+      bannerIcon: typeof parsed.bannerIcon === 'string' && parsed.bannerIcon.trim() ? parsed.bannerIcon.trim().slice(0, 8) : '✨',
+      bannerStyle: ['accent', 'green', 'amber', 'purple'].includes(rawBannerStyle) ? rawBannerStyle : 'accent',
+      features: {
+        enableKidCalculator: rawFeatures.enableKidCalculator !== false,
+        enableBorrowRequests: rawFeatures.enableBorrowRequests !== false,
+        enableSplitPurchases: rawFeatures.enableSplitPurchases !== false,
+        enableCloudSnapshots: rawFeatures.enableCloudSnapshots !== false
+      },
       kidOrder: rawOrder,
       kids
     };
@@ -773,6 +952,10 @@ function applyMutationToState(state, mut) {
     tracker.tripStartDate = s.tripStartDate;
     tracker.dayOverrideDate = s.dayOverrideDate;
     if (s.fcmVapidKey !== undefined) tracker.fcmVapidKey = s.fcmVapidKey;
+    if (s.bannerText !== undefined) tracker.bannerText = s.bannerText;
+    if (s.bannerIcon !== undefined) tracker.bannerIcon = s.bannerIcon;
+    if (s.bannerStyle !== undefined) tracker.bannerStyle = s.bannerStyle;
+    if (s.features && typeof s.features === 'object') tracker.features = { ...s.features };
 
     if (Array.isArray(s.roster) && s.roster.length) {
       const nextKids = {};
@@ -815,6 +998,7 @@ async function enqueueMutation(mut) {
 function renderSecurityDiagnostics() {
   const acEl = document.getElementById('diagAppCheck');
   const authEl = document.getElementById('diagAuth');
+  const rcEl = document.getElementById('diagRemoteConfig');
   const errEl = document.getElementById('diagErrorText');
   if (!acEl || !authEl) return;
 
@@ -839,6 +1023,25 @@ function renderSecurityDiagnostics() {
   } else {
     authEl.textContent = 'Pending...';
     authEl.className = 'diag-pill warn';
+  }
+
+  if (rcEl) {
+    if (remoteConfigState.status === 'ok') {
+      const extras = [];
+      if (remoteFlags.banner_text) extras.push('Banner');
+      if (remoteFlags.accent_override) extras.push('Theme');
+      if (remoteFlags.use_server_auth_function) extras.push('Server Auth');
+      rcEl.textContent = extras.length ? `Live (${extras.join(', ')})` : 'Live ✓';
+      rcEl.className = 'diag-pill ok';
+    } else {
+      rcEl.textContent = 'Defaults';
+      rcEl.className = 'diag-pill warn';
+    }
+  }
+
+  const snapSection = document.getElementById('cloudSnapshotsSection');
+  if (snapSection) {
+    snapSection.classList.toggle('hidden', !getEffectiveFeatures().enableCloudSnapshots);
   }
 
   if (errEl) {
@@ -887,6 +1090,10 @@ function updateNotifUi(customNote) {
 
   const statusEl = document.getElementById('notifStatusText');
   const btnEl = document.getElementById('settingsNotifBtn');
+  const copyTokenBtn = document.getElementById('copyFcmTokenBtn');
+  if (copyTokenBtn) {
+    copyTokenBtn.classList.toggle('hidden', !(active && fcmRegisteredToken));
+  }
   if (statusEl && btnEl) {
     if (customNote) {
       statusEl.textContent = customNote;
@@ -901,7 +1108,9 @@ function updateNotifUi(customNote) {
       btnEl.textContent = '🔔 Retry Notification Permission';
       return;
     } else if (active) {
-      const fcmNote = fcmRegisteredToken ? ' • FCM Web Push active' : (getActiveVapidKey() ? ' • FCM ready' : ' • Live alerts active');
+      const fcmNote = fcmRegisteredToken
+        ? ` • FCM Push active (${fcmRegisteredToken.slice(0, 8)}…)`
+        : (getActiveVapidKey() ? ' • FCM ready (tap Enable to register)' : ' • Live alerts active');
       statusEl.textContent = `Enabled on this device${fcmNote}.`;
       btnEl.disabled = false;
       btnEl.textContent = '🔕 Mute Notifications on This Device';
@@ -1143,7 +1352,7 @@ async function saveCloudSnapshot(label, trigger = 'manual', silent = false) {
 }
 
 async function maybeCreateDailySnapshot() {
-  if (!session || session.role !== 'adult') return;
+  if (!session || session.role !== 'adult' || !getEffectiveFeatures().enableCloudSnapshots) return;
   const key = `${session.roomId}:${todayLocalStr()}`;
   try {
     if (localStorage.getItem(DAILY_SNAP_KEY) === key) return;
@@ -1214,29 +1423,30 @@ async function flushQueue() {
     const txResult = await withTimeout(
       runTransaction(roomRef(session.roomId), (remote) => {
         if (remote === null) return remote;
-        if (!remote.auth) return; // abort
+        if (!remote.auth && !remote.tracker) return; // abort
 
         const merged = {
-          auth: remote.auth,
+          auth: remote.auth || session.auth,
           tracker: normalizeTracker(remote.tracker || makeBlankTracker())
         };
         if (!hasDayMut) applyAutoDayIfNeeded(merged.tracker);
         roomQ.forEach(item => applyMutationToState(merged, item.mut));
 
-        const adultPasswordChanged = merged.auth.adultHash !== remote.auth.adultHash;
-        let nextAdultUids = adultPasswordChanged ? {} : { ...(remote.adultUids || {}) };
-        if (uid && merged.auth.adultHash) {
-          nextAdultUids[uid] = merged.auth.adultHash;
-        }
-
         const nextRoom = {
           ...remote,
           updatedAt: Date.now(),
-          auth: merged.auth,
           tracker: merged.tracker
         };
-        if (Object.keys(nextAdultUids).length) {
-          nextRoom.adultUids = nextAdultUids;
+        if (remote.auth) {
+          const adultPasswordChanged = merged.auth && merged.auth.adultHash !== remote.auth.adultHash;
+          let nextAdultUids = adultPasswordChanged ? {} : { ...(remote.adultUids || {}) };
+          if (uid && merged.auth && merged.auth.adultHash) {
+            nextAdultUids[uid] = merged.auth.adultHash;
+          }
+          nextRoom.auth = merged.auth;
+          if (Object.keys(nextAdultUids).length) {
+            nextRoom.adultUids = nextAdultUids;
+          }
         }
         return nextRoom;
       }),
@@ -1245,7 +1455,7 @@ async function flushQueue() {
     );
 
     const finalVal = txResult.snapshot.val();
-    if (!txResult.committed || !finalVal || !finalVal.auth) {
+    if (!txResult.committed || !finalVal || (!finalVal.auth && !finalVal.tracker)) {
       throw new Error('Room missing or transaction aborted');
     }
 
@@ -1255,7 +1465,7 @@ async function flushQueue() {
     setQueue(remainingAll);
 
     const committedState = {
-      auth: finalVal.auth,
+      auth: finalVal.auth || session.auth,
       tracker: normalizeTracker(finalVal.tracker || makeBlankTracker())
     };
     const newlyQueuedForRoom = remainingAll.filter(item => item.roomId === session.roomId);
@@ -1323,7 +1533,7 @@ function startRealtimeSync() {
       (snapshot) => {
         if (!session || session.roomId !== activeRoomId) return;
         const data = snapshot.val();
-        if (!data || !data.auth) {
+        if (!data || (!data.auth && !data.tracker)) {
           lockApp(
             activeRoomId,
             `Room "${activeRoomId}" was not found in the vacation-allowance database. Create a new room or double-check the Room ID.`
@@ -1337,7 +1547,7 @@ function startRealtimeSync() {
         const autoChanged = applyAutoDayIfNeeded(incomingTracker);
 
         const pending = getQueue().filter(i => i.roomId === activeRoomId);
-        const merged = { auth: data.auth, tracker: incomingTracker };
+        const merged = { auth: data.auth || session.auth, tracker: incomingTracker };
         pending.forEach(item => applyMutationToState(merged, item.mut));
 
         if (session.role === 'kid') {
@@ -1410,7 +1620,7 @@ async function pullTrackerFromCloud(showMsg) {
     if (session.role === 'adult') await flushQueue();
     const snap = await readRoomOnce(session.roomId, 'Loading room');
     const data = snap.val();
-    if (!data || !data.auth) {
+    if (!data || (!data.auth && !data.tracker)) {
       lockApp(
         session.roomId,
         `Room "${session.roomId}" was not found in the vacation-allowance database. Create a new room or double-check the Room ID.`
@@ -1421,7 +1631,7 @@ async function pullTrackerFromCloud(showMsg) {
     const autoChanged = applyAutoDayIfNeeded(incomingTracker);
 
     const pending = getQueue().filter(i => i.roomId === session.roomId);
-    const merged = { auth: data.auth, tracker: incomingTracker };
+    const merged = { auth: data.auth || session.auth, tracker: incomingTracker };
     pending.forEach(item => applyMutationToState(merged, item.mut));
 
     session.auth = merged.auth;
@@ -1501,7 +1711,43 @@ function showGateError(msg) {
   el.classList.remove('hidden');
 }
 
+async function handleJoinRoomViaServer(roomId, password) {
+  await ensureFirebaseAuth();
+  const verifyFn = await getCallableFunction('verifyRoomPassword');
+  let res;
+  try {
+    res = await withTimeout(verifyFn({ roomId, password }), RTDB_TIMEOUT_MS, 'Server password verification');
+  } catch (err) {
+    console.error('[Functions] verifyRoomPassword failed:', err);
+    throw new Error(formatFirebaseError(err));
+  }
+  const payload = res?.data;
+  if (!payload || !payload.role || !payload.tracker) {
+    throw new Error('Unexpected response from server verification.');
+  }
+  const tracker = normalizeTracker(payload.tracker);
+  const autoChanged = applyAutoDayIfNeeded(tracker);
+  session = {
+    roomId,
+    role: payload.role,
+    auth: { serverVerified: true },
+    tracker
+  };
+  latestRoomSnapshots = payload.snapshots || {};
+  latestRoomAlerts = payload.alerts || {};
+  knownAlertIds = new Set(Object.keys(latestRoomAlerts));
+  knownBonusIds = snapshotBonusIds(tracker);
+  saveSession();
+  enterUnlockedApp();
+  if (autoChanged) await persistAutoDayIfAdult(true);
+  toast(`Unlocked ${roomId} (${payload.role === 'adult' ? 'Adult View' : 'Kid View'} • Server Auth)`);
+}
+
 async function handleJoinRoom(roomId, password) {
+  if (remoteFlags.use_server_auth_function) {
+    return handleJoinRoomViaServer(roomId, password);
+  }
+
   let snap;
   try {
     snap = await readRoomOnce(roomId, 'Connecting to room');
@@ -1510,8 +1756,11 @@ async function handleJoinRoom(roomId, password) {
     throw new Error('Could not load room: ' + formatFirebaseError(err));
   }
   const data = snap.val();
-  if (!data || !data.auth || (!data.auth.salt && !data.auth.adultSalt)) {
+  if (!data || (!data.auth && !data.tracker)) {
     throw new Error('Room not found. Switch to "Create New Room" to start one.');
+  }
+  if (!data.auth || (!data.auth.salt && !data.auth.adultSalt)) {
+    return handleJoinRoomViaServer(roomId, password);
   }
 
   const adultSalt = data.auth.adultSalt || data.auth.salt;
@@ -1639,6 +1888,7 @@ function enterUnlockedApp() {
   const roleLabel = session.role === 'adult' ? 'Adult View' : 'Kid View';
   setStatus(`Room ${session.roomId} • ${roleLabel}`, 'live');
   updateNotifUi();
+  renderRemoteBanner();
   renderAlertsBanner();
   render(true);
   startRealtimeSync();
@@ -2004,7 +2254,7 @@ function evaluateKidCalc() {
       amount: fromCents(priceCents),
       borrowAmount: fromCents(borrowCents)
     };
-    if (reqBtn) reqBtn.classList.remove('hidden');
+    if (reqBtn && getEffectiveFeatures().enableBorrowRequests) reqBtn.classList.remove('hidden');
   } else {
     const shortBy = fromCents(priceCents - Math.max(0, remCents));
     out.className = 'calc-result over';
@@ -2017,7 +2267,8 @@ function buildRenderSignature() {
     role: session.role,
     tab: uiState.activeTab,
     mode: uiState.entryMode,
-    tracker: session.tracker
+    tracker: session.tracker,
+    remoteFlags
   });
 }
 
@@ -2049,6 +2300,8 @@ function render(force) {
   const isLump = t.budgetMode === 'lump';
 
   applyTheme(t.accentColor);
+  renderRemoteBanner();
+  const effFeatures = getEffectiveFeatures();
   const headerText = `${t.tripIcon || '✈️'} ${t.tripName || 'Vacation Allowance'}`;
   document.getElementById('appTitle').textContent = headerText;
   document.title = t.tripName || 'Vacation Allowance Tracker';
@@ -2084,7 +2337,7 @@ function render(force) {
       ? new Set(savedInputs.splitChecked)
       : new Set(order);
 
-    const splitCard = !isAdult ? '' : `
+    const splitCard = (!isAdult || !effFeatures.enableSplitPurchases) ? '' : `
       <div class="card">
         <div style="font-weight:700; font-size:0.92rem; margin-bottom:8px;">Split Shared Purchase</div>
         <form id="splitTxForm">
@@ -2155,18 +2408,21 @@ function render(force) {
     const pct = calcProgressPct(st);
     const mode = uiState.entryMode;
 
-    const kidHeroHtml = isAdult ? '' : `
-      <div class="kid-hero ${st.availableToday < 0 ? 'borrowed' : ''}">
-        <div class="kid-hero-label">${st.availableToday < 0 ? 'Borrowed from future days' : `${esc(activeName)}, you have this much to spend${isLump ? '' : ' today'}!`}</div>
-        <div class="kid-hero-val" style="color:${st.availableToday < 0 ? 'var(--amber)' : 'var(--green)'};">${fmt(Math.abs(st.availableToday))}</div>
-        <div style="font-size:0.78rem; color:var(--muted);">Total left for the trip: <strong style="color:var(--text);">${fmt(st.totalRemaining)}</strong></div>
-      </div>
+    const kidCalcCardHtml = !effFeatures.enableKidCalculator ? '' : `
       <div class="card">
         <div style="font-weight:700; font-size:0.9rem; margin-bottom:8px;">🛍️ Can I Afford It?</div>
         <input type="number" id="kidCalcInput" placeholder="Enter price tag (${esc(getCurrency())}0.00)" step="0.01" min="0" inputmode="decimal" />
         <div id="kidCalcResult" class="calc-result">Type a price to check if you can afford it.</div>
         <button type="button" id="kidBorrowReqBtn" class="secondary-btn hidden" data-action="send-borrow-req" style="margin-top:8px;">🙋 Ask Parent to Borrow Ahead</button>
       </div>`;
+
+    const kidHeroHtml = isAdult ? '' : `
+      <div class="kid-hero ${st.availableToday < 0 ? 'borrowed' : ''}">
+        <div class="kid-hero-label">${st.availableToday < 0 ? 'Borrowed from future days' : `${esc(activeName)}, you have this much to spend${isLump ? '' : ' today'}!`}</div>
+        <div class="kid-hero-val" style="color:${st.availableToday < 0 ? 'var(--amber)' : 'var(--green)'};">${fmt(Math.abs(st.availableToday))}</div>
+        <div style="font-size:0.78rem; color:var(--muted);">Total left for the trip: <strong style="color:var(--text);">${fmt(st.totalRemaining)}</strong></div>
+      </div>
+      ${kidCalcCardHtml}`;
 
     const notePlaceholder = mode === 'bonus'
       ? 'Reason (e.g. Great listening)'
@@ -2427,6 +2683,16 @@ document.getElementById('settingsForm').addEventListener('submit', async (e) => 
   const dayOverrideDate = currentDay !== session.tracker.currentDay ? todayLocalStr() : session.tracker.dayOverrideDate;
 
   const fcmVapidKey = (document.getElementById('setFcmVapidKey')?.value || '').trim();
+  const bannerText = (document.getElementById('setBannerText')?.value || '').trim().slice(0, 120);
+  const bannerIcon = (document.getElementById('setBannerIcon')?.value || '✨').trim() || '✨';
+  const rawBannerStyle = (document.getElementById('setBannerStyle')?.value || 'accent').toLowerCase();
+  const bannerStyle = ['accent', 'green', 'amber', 'purple'].includes(rawBannerStyle) ? rawBannerStyle : 'accent';
+  const features = {
+    enableKidCalculator: document.getElementById('setFeatCalc')?.checked !== false,
+    enableBorrowRequests: document.getElementById('setFeatBorrowReq')?.checked !== false,
+    enableSplitPurchases: document.getElementById('setFeatSplit')?.checked !== false,
+    enableCloudSnapshots: document.getElementById('setFeatSnapshots')?.checked !== false
+  };
   const settings = {
     tripName: document.getElementById('setTripName').value.trim() || 'Vacation Allowance',
     tripIcon: pickerState.settings.icon || '✈️',
@@ -2440,6 +2706,10 @@ document.getElementById('settingsForm').addEventListener('submit', async (e) => 
     tripStartDate,
     dayOverrideDate,
     fcmVapidKey,
+    bannerText,
+    bannerIcon,
+    bannerStyle,
+    features,
     roster
   };
 
@@ -2456,40 +2726,54 @@ document.getElementById('settingsForm').addEventListener('submit', async (e) => 
       return;
     }
 
-    const curAdultSalt = session.auth.adultSalt || session.auth.salt;
-    const curAdultKdf = session.auth.adultKdf || 'sha256';
-    const curKidSalt = session.auth.kidSalt || session.auth.salt;
-    const curKidKdf = session.auth.kidKdf || 'sha256';
-
-    if (newAdult && !newKid && session.auth.kidHash) {
-      if ((await deriveHash(curKidSalt, newAdult, curKidKdf)) === session.auth.kidHash) {
-        toast('Adult password cannot match Kid password');
+    if (session.auth && session.auth.serverVerified) {
+      try {
+        const updatePwFn = await getCallableFunction('updateRoomPasswords');
+        await withTimeout(
+          updatePwFn({ roomId: session.roomId, newAdultPass: newAdult || '', newKidPass: newKid || '' }),
+          RTDB_TIMEOUT_MS,
+          'Updating passwords on server'
+        );
+      } catch (err) {
+        toast('Password update failed: ' + formatFirebaseError(err));
         return;
       }
-    }
-    if (newKid && !newAdult && session.auth.adultHash) {
-      if ((await deriveHash(curAdultSalt, newKid, curAdultKdf)) === session.auth.adultHash) {
-        toast('Kid password cannot match Adult password');
-        return;
-      }
-    }
+    } else {
+      const curAdultSalt = session.auth.adultSalt || session.auth.salt;
+      const curAdultKdf = session.auth.adultKdf || 'sha256';
+      const curKidSalt = session.auth.kidSalt || session.auth.salt;
+      const curKidKdf = session.auth.kidKdf || 'sha256';
 
-    newAuth = {
-      ...session.auth,
-      adultSalt: curAdultSalt,
-      adultKdf: curAdultKdf,
-      kidSalt: curKidSalt,
-      kidKdf: curKidKdf
-    };
-    if (newAdult) {
-      newAuth.adultSalt = randomSalt();
-      newAuth.adultKdf = 'pbkdf2';
-      newAuth.adultHash = await deriveHash(newAuth.adultSalt, newAdult, 'pbkdf2');
-    }
-    if (newKid) {
-      newAuth.kidSalt = randomSalt();
-      newAuth.kidKdf = 'pbkdf2';
-      newAuth.kidHash = await deriveHash(newAuth.kidSalt, newKid, 'pbkdf2');
+      if (newAdult && !newKid && session.auth.kidHash) {
+        if ((await deriveHash(curKidSalt, newAdult, curKidKdf)) === session.auth.kidHash) {
+          toast('Adult password cannot match Kid password');
+          return;
+        }
+      }
+      if (newKid && !newAdult && session.auth.adultHash) {
+        if ((await deriveHash(curAdultSalt, newKid, curAdultKdf)) === session.auth.adultHash) {
+          toast('Kid password cannot match Adult password');
+          return;
+        }
+      }
+
+      newAuth = {
+        ...session.auth,
+        adultSalt: curAdultSalt,
+        adultKdf: curAdultKdf,
+        kidSalt: curKidSalt,
+        kidKdf: curKidKdf
+      };
+      if (newAdult) {
+        newAuth.adultSalt = randomSalt();
+        newAuth.adultKdf = 'pbkdf2';
+        newAuth.adultHash = await deriveHash(newAuth.adultSalt, newAdult, 'pbkdf2');
+      }
+      if (newKid) {
+        newAuth.kidSalt = randomSalt();
+        newAuth.kidKdf = 'pbkdf2';
+        newAuth.kidHash = await deriveHash(newAuth.kidSalt, newKid, 'pbkdf2');
+      }
     }
   }
 
@@ -2544,6 +2828,18 @@ if (fileInput) {
     const text = await file.text();
     try { await applyJsonText(text); } catch (err) { toast('File error: ' + err.message); }
     e.target.value = '';
+  });
+}
+
+const customAccentInput = document.getElementById('setCustomAccent');
+if (customAccentInput) {
+  customAccentInput.addEventListener('input', (e) => {
+    const val = (e.target.value || '').trim();
+    if (isValidHexColor(val)) {
+      pickerState.settings.color = val;
+      renderPickers('settings');
+      applyTheme(val);
+    }
   });
 }
 
@@ -2723,6 +3019,28 @@ document.addEventListener('click', async (e) => {
     document.getElementById('editTxModal').classList.add('hidden');
   } else if (action === 'dismiss-alert') {
     await dismissRoomAlert(btn.dataset.id);
+  } else if (action === 'dismiss-remote-banner') {
+    dismissedBannerText = getEffectiveBanner().text || '';
+    try { sessionStorage.setItem('va_dismissed_banner', dismissedBannerText); } catch (_) {}
+    renderRemoteBanner();
+  } else if (action === 'clear-banner') {
+    const bInput = document.getElementById('setBannerText');
+    if (bInput) bInput.value = '';
+    toast('Banner cleared — tap Save & Sync to apply');
+  } else if (action === 'refresh-remote-config') {
+    const ok = await refreshRemoteConfig(true);
+    toast(ok ? 'Remote Config refreshed ✓' : 'Using default config (no live Remote Config values yet)');
+  } else if (action === 'copy-fcm-token') {
+    if (!fcmRegisteredToken) {
+      toast('Enable notifications with a VAPID key first');
+    } else {
+      try {
+        await navigator.clipboard.writeText(fcmRegisteredToken);
+        toast('Device push token copied!');
+      } catch (_) {
+        prompt('Copy device push token:', fcmRegisteredToken);
+      }
+    }
   } else if (action === 'test-app-check') {
     const token = await verifyAppCheckToken(true);
     if (token) {
@@ -2742,6 +3060,7 @@ document.addEventListener('click', async (e) => {
     await restoreCloudSnapshot(btn.dataset.id);
   } else if (action === 'open-settings') {
     const t = session.tracker;
+    const f = t.features || {};
     document.getElementById('setTripName').value = t.tripName || 'Vacation Allowance';
     document.getElementById('setCurrency').value = t.currency || '$';
     document.getElementById('setBudgetMode').value = t.budgetMode || 'daily';
@@ -2755,6 +3074,20 @@ document.addEventListener('click', async (e) => {
     document.getElementById('backupBox').value = '';
     const vapidInput = document.getElementById('setFcmVapidKey');
     if (vapidInput) vapidInput.value = t.fcmVapidKey || '';
+    const bannerInput = document.getElementById('setBannerText');
+    if (bannerInput) bannerInput.value = t.bannerText || '';
+    const bannerIconSel = document.getElementById('setBannerIcon');
+    if (bannerIconSel) bannerIconSel.value = t.bannerIcon || '✨';
+    const bannerStyleSel = document.getElementById('setBannerStyle');
+    if (bannerStyleSel) bannerStyleSel.value = t.bannerStyle || 'accent';
+    const calcCb = document.getElementById('setFeatCalc');
+    if (calcCb) calcCb.checked = f.enableKidCalculator !== false;
+    const borrowCb = document.getElementById('setFeatBorrowReq');
+    if (borrowCb) borrowCb.checked = f.enableBorrowRequests !== false;
+    const splitCb = document.getElementById('setFeatSplit');
+    if (splitCb) splitCb.checked = f.enableSplitPurchases !== false;
+    const snapCb = document.getElementById('setFeatSnapshots');
+    if (snapCb) snapCb.checked = f.enableCloudSnapshots !== false;
 
     pickerState.settings.icon = t.tripIcon || '✈️';
     pickerState.settings.color = t.accentColor || 'sky';
@@ -2796,12 +3129,15 @@ window.addEventListener('online', () => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && session) {
-    const autoChanged = applyAutoDayIfNeeded(session.tracker);
-    if (autoChanged) persistAutoDayIfAdult(true);
-    flushQueue();
-    pullTrackerFromCloud(false);
-    startRealtimeSync();
+  if (document.visibilityState === 'visible') {
+    refreshRemoteConfig(false);
+    if (session) {
+      const autoChanged = applyAutoDayIfNeeded(session.tracker);
+      if (autoChanged) persistAutoDayIfAdult(true);
+      flushQueue();
+      pullTrackerFromCloud(false);
+      startRealtimeSync();
+    }
   }
 });
 
@@ -2823,6 +3159,8 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 
 loadUiState();
 loadNotifPref();
+try { dismissedBannerText = sessionStorage.getItem('va_dismissed_banner') || ''; } catch (_) {}
+refreshRemoteConfig(false);
 const params = new URLSearchParams(location.search);
 const urlRoom = normalizeRoomId(params.get('room'));
 if (urlRoom) document.getElementById('gateRoomId').value = urlRoom;
@@ -2831,7 +3169,7 @@ try {
   const raw = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(LEGACY_SESSION_KEY);
   if (raw) {
     const parsed = JSON.parse(raw);
-    if (parsed && parsed.roomId && parsed.role && parsed.auth && parsed.tracker) {
+    if (parsed && parsed.roomId && parsed.role && parsed.tracker) {
       const tracker = normalizeTracker(parsed.tracker);
       const autoChanged = applyAutoDayIfNeeded(tracker);
       session = { roomId: parsed.roomId, role: parsed.role, auth: parsed.auth, tracker };

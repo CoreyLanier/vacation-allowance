@@ -71,6 +71,16 @@ A lightweight, zero-build, mobile-first Progressive Web App (PWA) for tracking k
           "tripStartDate": { ".validate": "newData.isString() && newData.val().length <= 20" },
           "dayOverrideDate": { ".validate": "newData.isString() && newData.val().length <= 20" },
           "fcmVapidKey": { ".validate": "newData.isString() && newData.val().length <= 200" },
+          "bannerText": { ".validate": "newData.isString() && newData.val().length <= 120" },
+          "bannerIcon": { ".validate": "newData.isString() && newData.val().length <= 12" },
+          "bannerStyle": { ".validate": "newData.val() === 'accent' || newData.val() === 'green' || newData.val() === 'amber' || newData.val() === 'purple'" },
+          "features": {
+            "enableKidCalculator": { ".validate": "newData.isBoolean()" },
+            "enableBorrowRequests": { ".validate": "newData.isBoolean()" },
+            "enableSplitPurchases": { ".validate": "newData.isBoolean()" },
+            "enableCloudSnapshots": { ".validate": "newData.isBoolean()" },
+            "$other": { ".validate": false }
+          },
           "kidOrder": {
             ".validate": "newData.hasChild('0')",
             "$idx": { ".validate": "newData.isString() && newData.val().length <= 24" }
@@ -146,8 +156,55 @@ A lightweight, zero-build, mobile-first Progressive Web App (PWA) for tracking k
 }
 ```
 
-3. **Verify & Enforce App Check:**
-   * Open the live app on `coreylanier.github.io/vacation-allowance`, open **⚙️ Room → 🛡️ Verify App Check Token**, and confirm it shows **Verified ✓**.
+3. **Verify & Enforce App Check (Fraud Defense):**
+   * Open the live app on `coreylanier.github.io/vacation-allowance`, open **⚙️ Room → 🛡️ Verify App Check**, and confirm it shows **Verified ✓**.
    * In **Firebase Console → App Check → APIs → Realtime Database**, verify that **Verified requests** appear, then click **Enforce**.
-4. **Optional FCM Web Push:**
-   * In **Firebase Console → Project Settings → Cloud Messaging → Web Push certificates**, generate a key pair and paste the public VAPID key into **⚙️ Room → Notifications & Optional FCM Push** (then tap **🔔 Enable Notifications**).
+
+---
+
+## 🎛️ Firebase Remote Config (Free on Spark — Live Tweaks Without Pushing Code)
+
+Open **Firebase Console → Remote Config** and add any of these parameters, then click **Publish changes**:
+
+| Parameter Key | Type | Example Value | What It Does |
+| :--- | :--- | :--- | :--- |
+| `banner_text` | String | `Welcome to EPCOT!` | Shows a dismissible announcement banner at the top of the app |
+| `banner_icon` | String | `🌍` | Emoji prefix shown on the live banner |
+| `banner_style` | String | `accent`, `green`, `amber`, or `purple` | Banner highlight color |
+| `accent_override` | String | `purple` or `#ec4899` | Live park-day theme override (preset name or `#rrggbb` hex; leave blank to use each room's setting) |
+| `enable_kid_calculator` | Boolean | `true` / `false` | Show or hide the Kid *"Can I Afford It?"* calculator |
+| `enable_borrow_requests` | Boolean | `true` / `false` | Show or hide the Kid *"Ask Parent to Borrow Ahead"* button |
+| `enable_split_purchases` | Boolean | `true` / `false` | Show or hide the Adult *"Split Shared Purchase"* card |
+| `enable_cloud_snapshots` | Boolean | `true` / `false` | Show or hide the Cloud Snapshots backup section |
+| `use_server_auth_function` | Boolean | `false` / `true` | Turn `true` after deploying Cloud Functions to verify passwords strictly on the server |
+
+Changes appear automatically within 1 minute (or immediately via **⚙️ Room → 🔄 Refresh Config**).
+
+---
+
+## 🔔 Firebase Cloud Messaging / FCM Web Push (Free on Spark, Auto-Triggers on Blaze)
+
+1. In **Firebase Console → Project Settings → Cloud Messaging → Web Push certificates**, generate a key pair and copy the public key string.
+2. Open **⚙️ Room → Notifications & FCM Push**, paste the key into **FCM Web Push VAPID Key**, tap **Save & Sync**, and tap **🔔 Enable Notifications on This Device**.
+3. **Test on Spark:** Tap **📋 Copy Device Push Token**, open **Firebase Console → Messaging → New campaign → Send test message**, paste your token, and send a real background push notification to your phone!
+
+---
+
+## ⚡ Cloud Functions Backend (`functions/index.js` — Optional Blaze Plan)
+
+The `/functions` directory includes 5 Firebase Cloud Functions v2 triggers (2M free invocations/month on Blaze):
+1. **`onBonusLoggedPush`** — Automatically sends an FCM push notification to Kid devices the instant an Adult logs a `⭐ Bonus` or `🎁 Gift`.
+2. **`onBorrowRequestPush`** — Automatically sends an FCM push notification to Adult devices when a Kid taps **🙋 Ask Parent to Borrow Ahead**.
+3. **`advanceTripDaysMidnightET`** — Scheduled cron (`0 0 * * *`, `America/New_York`) that advances `currentDay` automatically at 12:00 AM Eastern Time for all rooms with a `tripStartDate`.
+4. **`verifyRoomPassword`** & **`updateRoomPasswords`** — Server-side PBKDF2/SHA-256 verification (with timing-safe comparison & brute-force rate limiting) so password hashes never need to leave Firebase.
+
+**Deploy from your computer or Cloud Shell:**
+```bash
+npm install -g firebase-tools
+firebase login
+firebase use vacation-allowance
+cd functions && npm install && cd ..
+firebase deploy --only functions
+```
+After deploying, set `use_server_auth_function = true` in **Firebase Remote Config** to route logins through `verifyRoomPassword` automatically.
+

@@ -13,7 +13,7 @@
   <meta name="description" content="Real-time vacation allowance tracker for kids and parents." />
   <meta property="og:title" content="Vacation Allowance Tracker" />
   <meta property="og:description" content="Real-time vacation allowance tracker for kids and parents." />
-  <link rel="stylesheet" href="./styles.css?v=11" />
+  <link rel="stylesheet" href="./styles.css?v=13" />
 </head>
 <body>
   <div id="appShell" class="hidden">
@@ -30,6 +30,7 @@
       </div>
     </div>
 
+    <div id="remoteBanner"></div>
     <div id="alertsBanner"></div>
 
     <div class="day-bar">
@@ -198,8 +199,56 @@
 
         <div class="field">
           <label>Accent Color</label>
-          <div class="picker-row" id="setColorPicker"></div>
+          <div class="picker-row" style="align-items:center;">
+            <div class="picker-row" id="setColorPicker"></div>
+            <label class="custom-color-chip" title="Pick custom park-day color">
+              <input type="color" id="setCustomAccent" value="#38bdf8" aria-label="Custom accent color" />
+              <span>Custom</span>
+            </label>
+          </div>
         </div>
+
+        <div class="section-label">Live Banner &amp; Feature Toggles</div>
+        <div class="field">
+          <label for="setBannerText">Announcement Banner (shows live on all phones)</label>
+          <input type="text" id="setBannerText" maxlength="120" placeholder="e.g. Welcome to EPCOT! (leave blank to hide)" />
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr auto; gap:8px; margin-bottom:10px;">
+          <select id="setBannerIcon" aria-label="Banner icon">
+            <option value="✨">✨ Sparkle</option>
+            <option value="🏰">🏰 Castle</option>
+            <option value="🌍">🌍 EPCOT</option>
+            <option value="🎢">🎢 Rides</option>
+            <option value="🏖️">🏖️ Beach</option>
+            <option value="🚢">🚢 Cruise</option>
+            <option value="⭐">⭐ Star</option>
+            <option value="🎉">🎉 Party</option>
+            <option value="🍿">🍿 Snacks</option>
+          </select>
+          <select id="setBannerStyle" aria-label="Banner color">
+            <option value="accent">Room Color</option>
+            <option value="green">Green</option>
+            <option value="amber">Gold / Amber</option>
+            <option value="purple">Purple</option>
+          </select>
+          <button type="button" class="icon-btn" data-action="clear-banner" title="Clear banner">Clear</button>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="setFeatCalc" checked />
+          <span>Show "Can I Afford It?" calculator in Kid View</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="setFeatBorrowReq" checked />
+          <span>Allow kids to send "Borrow Ahead" requests</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="setFeatSplit" checked />
+          <span>Show "Split Shared Purchase" tool</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="setFeatSnapshots" checked />
+          <span>Enable automatic Cloud Snapshots &amp; Restore</span>
+        </label>
 
         <div class="section-label">Budget &amp; Schedule</div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
@@ -251,30 +300,18 @@
       <button type="button" class="secondary-btn" data-action="copy-invite" style="margin-top:10px;">🔗 Copy Room Invite Link</button>
 
       <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
-        <div class="section-label" style="margin-top:0; border-top:none; padding-top:0;">Security &amp; App Check</div>
-        <div id="securityDiagBox" class="diag-box">
-          <div class="diag-row"><span>App Check (Fraud Defense)</span><span id="diagAppCheck" class="diag-pill">Checking...</span></div>
-          <div class="diag-row"><span>Firebase Auth Session</span><span id="diagAuth" class="diag-pill">Checking...</span></div>
-          <div id="diagErrorText" class="err-text hidden" style="margin:6px 0 0;"></div>
-        </div>
-        <button type="button" class="secondary-btn" data-action="test-app-check">🛡️ Verify App Check Token</button>
-      </div>
-
-      <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
-        <div class="section-label" style="margin-top:0; border-top:none; padding-top:0;">Notifications &amp; Optional FCM Push</div>
-        <div id="notifStatusText" style="font-size:0.78rem; color:var(--muted); margin-bottom:8px;">Receive alerts for Kid borrow requests and ⭐ Bonuses.</div>
-        <div class="field">
-          <label for="setFcmVapidKey">FCM Web Push VAPID Key (optional)</label>
-          <input type="text" id="setFcmVapidKey" placeholder="Paste Firebase Cloud Messaging key pair (optional)" autocomplete="off" />
-        </div>
+        <div class="section-label" style="margin-top:0; border-top:none; padding-top:0;">Device Notifications</div>
+        <div id="notifStatusText" style="font-size:0.78rem; color:var(--muted); margin-bottom:8px;">Receive alerts when ⭐ Bonuses are awarded or Kids ask to borrow ahead.</div>
         <button type="button" class="secondary-btn" data-action="enable-notifs" id="settingsNotifBtn">🔔 Enable Notifications on This Device</button>
       </div>
 
       <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
-        <div class="section-label" style="margin-top:0; border-top:none; padding-top:0;">Cloud Snapshots &amp; Backup</div>
-        <div style="font-size:0.75rem; color:var(--muted); margin-bottom:8px;">Automatic snapshots are saved daily and before risky edits or imports (keeps last 10).</div>
-        <button type="button" class="secondary-btn" data-action="save-snapshot" style="margin-bottom:8px;">📸 Save Cloud Snapshot Now</button>
-        <div id="snapshotList" class="snapshot-list"></div>
+        <div id="cloudSnapshotsSection">
+          <div class="section-label" style="margin-top:0; border-top:none; padding-top:0;">Cloud Snapshots &amp; Backup</div>
+          <div style="font-size:0.75rem; color:var(--muted); margin-bottom:8px;">Automatic snapshots are saved daily and before risky edits or imports (keeps last 10).</div>
+          <button type="button" class="secondary-btn" data-action="save-snapshot" style="margin-bottom:8px;">📸 Save Cloud Snapshot Now</button>
+          <div id="snapshotList" class="snapshot-list"></div>
+        </div>
 
         <label style="display:block; font-size:0.78rem; color:var(--muted); margin:12px 0 6px;">Manual JSON Export / Import</label>
         <label class="secondary-btn file-btn" for="jsonFileInput">📁 Upload JSON File</label>
@@ -285,6 +322,30 @@
           <button type="button" class="secondary-btn" data-action="import-json">Import JSON</button>
         </div>
       </div>
+
+      <details class="summary-card" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
+        <summary style="font-size:0.8rem; color:var(--muted);">
+          <span>🛠️ Advanced &amp; Diagnostics</span>
+          <span style="font-size:0.74rem;">Tap to expand ▾</span>
+        </summary>
+        <div style="margin-top:10px;">
+          <div id="securityDiagBox" class="diag-box">
+            <div class="diag-row"><span>App Check (Fraud Defense)</span><span id="diagAppCheck" class="diag-pill">Checking...</span></div>
+            <div class="diag-row"><span>Firebase Auth Session</span><span id="diagAuth" class="diag-pill">Checking...</span></div>
+            <div class="diag-row"><span>Remote Config (Live Flags)</span><span id="diagRemoteConfig" class="diag-pill">Defaults</span></div>
+            <div id="diagErrorText" class="err-text hidden" style="margin:6px 0 0;"></div>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+            <button type="button" class="secondary-btn" data-action="test-app-check">🛡️ Verify App Check</button>
+            <button type="button" class="secondary-btn" data-action="refresh-remote-config">🔄 Refresh Config</button>
+          </div>
+          <div class="field">
+            <label for="setFcmVapidKey">FCM Web Push VAPID Key (owner optional)</label>
+            <input type="text" id="setFcmVapidKey" placeholder="Optional Firebase Cloud Messaging key" autocomplete="off" />
+          </div>
+          <button type="button" class="secondary-btn hidden" data-action="copy-fcm-token" id="copyFcmTokenBtn">📋 Copy Device Push Token</button>
+        </div>
+      </details>
     </div>
   </div>
 
@@ -345,6 +406,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script type="module" src="./app.js?v=11"></script>
+  <script type="module" src="./app.js?v=13"></script>
 </body>
 </html>
