@@ -13,7 +13,7 @@
   <meta name="description" content="Real-time vacation allowance tracker for kids and parents." />
   <meta property="og:title" content="Vacation Allowance Tracker" />
   <meta property="og:description" content="Real-time vacation allowance tracker for kids and parents." />
-  <link rel="stylesheet" href="./styles.css?v=14" />
+  <link rel="stylesheet" href="./styles.css?v=15" />
 </head>
 <body>
   <div id="appShell" class="hidden">
@@ -335,15 +335,11 @@
             <div class="diag-row"><span>Remote Config (Live Flags)</span><span id="diagRemoteConfig" class="diag-pill">Defaults</span></div>
             <div id="diagErrorText" class="err-text hidden" style="margin:6px 0 0;"></div>
           </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
             <button type="button" class="secondary-btn" data-action="test-app-check">🛡️ Verify App Check</button>
             <button type="button" class="secondary-btn" data-action="refresh-remote-config">🔄 Refresh Config</button>
           </div>
-          <div class="field">
-            <label for="setFcmVapidKey">FCM Web Push VAPID Key (owner optional)</label>
-            <input type="text" id="setFcmVapidKey" placeholder="Optional Firebase Cloud Messaging key" autocomplete="off" />
-          </div>
-          <button type="button" class="secondary-btn hidden" data-action="copy-fcm-token" id="copyFcmTokenBtn">📋 Copy Device Push Token</button>
+          <button type="button" class="secondary-btn hidden" data-action="copy-fcm-token" id="copyFcmTokenBtn" style="margin-top:8px;">📋 Copy Device Push Token</button>
         </div>
       </details>
     </div>
@@ -424,6 +420,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script type="module" src="./app.js?v=14"></script>
+  <script type="module" src="./app.js?v=15"></script>
 </body>
 </html>

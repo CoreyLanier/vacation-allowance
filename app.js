@@ -36,7 +36,7 @@ const firebaseConfig = {
 };
 
 const RECAPTCHA_SITE_KEY = '6LeVoEMuAAAAAKUP5GDatM0qujUsFGQ3D5taz1ET';
-const DEFAULT_FCM_VAPID_KEY = ''; // Optional: paste Firebase Cloud Messaging Web Push key pair here or in Room Settings
+const DEFAULT_FCM_VAPID_KEY = 'BIz_uFi5pDtAuAcCbca8Ad3_mnvnqjgMUltjmwMuSfWacT6SRwLcKgOeKYnB9mb-Q7-ayPMkGNs8bQ_o3iDmkVM';
 const RTDB_TIMEOUT_MS = 12000;
 const APP_CHECK_WARM_TIMEOUT_MS = 6000;
 const MAX_SNAPSHOTS = 10;
@@ -2797,7 +2797,9 @@ document.getElementById('settingsForm').addEventListener('submit', async (e) => 
   const tripStartDate = document.getElementById('setStartDate').value || '';
   const dayOverrideDate = currentDay !== session.tracker.currentDay ? todayLocalStr() : session.tracker.dayOverrideDate;
 
-  const fcmVapidKey = (document.getElementById('setFcmVapidKey')?.value || '').trim();
+  const fcmVapidKey = document.getElementById('setFcmVapidKey')
+    ? document.getElementById('setFcmVapidKey').value.trim()
+    : (session.tracker.fcmVapidKey || '');
   const bannerText = (document.getElementById('setBannerText')?.value || '').trim().slice(0, 120);
   const bannerIcon = (document.getElementById('setBannerIcon')?.value || '✨').trim() || '✨';
   const rawBannerStyle = (document.getElementById('setBannerStyle')?.value || 'accent').toLowerCase();
