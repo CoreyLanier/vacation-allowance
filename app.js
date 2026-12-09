@@ -1,7 +1,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
 import {
   initializeAppCheck,
-  ReCaptchaV3Provider,
+  ReCaptchaEnterpriseProvider,
   getToken as getAppCheckToken,
   onTokenChanged as onAppCheckTokenChanged
 } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app-check.js';
@@ -30,7 +30,7 @@ const firebaseConfig = {
   appId: "1:71166046768:web:4dfbff8dfead094ef473f5"
 };
 
-const RECAPTCHA_SITE_KEY = '6LeAmEMuAAAAANz-mgpw9W3y-SfDKNb-Wi5u61dZ';
+const RECAPTCHA_SITE_KEY = '6LeVoEMuAAAAAKUP5GDatM0qujUsFGQ3D5taz1ET';
 const DEFAULT_FCM_VAPID_KEY = ''; // Optional: paste Firebase Cloud Messaging Web Push key pair here or in Room Settings
 const RTDB_TIMEOUT_MS = 12000;
 const APP_CHECK_WARM_TIMEOUT_MS = 6000;
@@ -126,7 +126,7 @@ async function verifyAppCheckToken(forceRefresh = false) {
 
 try {
   appCheckInstance = initializeAppCheck(firebaseApp, {
-    provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY),
+    provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_SITE_KEY),
     isTokenAutoRefreshEnabled: true
   });
   onAppCheckTokenChanged(
@@ -873,7 +873,7 @@ function getActiveVapidKey() {
   return (session && session.tracker && session.tracker.fcmVapidKey) || DEFAULT_FCM_VAPID_KEY || '';
 }
 
-function updateNotifUi() {
+function updateNotifUi(customNote) {
   const supported = 'Notification' in window;
   const perm = supported ? Notification.permission : 'unsupported';
   const active = supported && perm === 'granted' && notifsEnabled;
@@ -888,24 +888,32 @@ function updateNotifUi() {
   const statusEl = document.getElementById('notifStatusText');
   const btnEl = document.getElementById('settingsNotifBtn');
   if (statusEl && btnEl) {
-    if (!supported) {
+    if (customNote) {
+      statusEl.textContent = customNote;
+    } else if (!supported) {
       statusEl.textContent = 'Browser notifications are unavailable here (on iOS, Add to Home Screen first).';
       btnEl.disabled = true;
       btnEl.textContent = 'Notifications Unavailable';
+      return;
     } else if (perm === 'denied') {
-      statusEl.textContent = 'Notifications are blocked in browser settings. Allow notifications for this site to enable alerts.';
+      statusEl.textContent = 'Blocked by browser/OS (permission: denied). On Android: long-press the app icon → App info → Notifications → Allow (or Chrome site settings → Notifications).';
       btnEl.disabled = false;
       btnEl.textContent = '🔔 Retry Notification Permission';
+      return;
     } else if (active) {
       const fcmNote = fcmRegisteredToken ? ' • FCM Web Push active' : (getActiveVapidKey() ? ' • FCM ready' : ' • Live alerts active');
       statusEl.textContent = `Enabled on this device${fcmNote}.`;
       btnEl.disabled = false;
       btnEl.textContent = '🔕 Mute Notifications on This Device';
+      return;
     } else {
       statusEl.textContent = 'Receive alerts when ⭐ Bonuses are awarded or Kids ask to borrow ahead.';
       btnEl.disabled = false;
       btnEl.textContent = '🔔 Enable Notifications on This Device';
+      return;
     }
+    btnEl.disabled = false;
+    btnEl.textContent = active ? '🔕 Mute Notifications on This Device' : '🔔 Enable Notifications on This Device';
   }
 }
 
@@ -974,8 +982,9 @@ async function registerFcmIfConfigured(showFeedback = false) {
 
 async function toggleDeviceNotifications(fromSettings = false) {
   if (!('Notification' in window)) {
-    toast('Notifications require a supported browser (or Home Screen PWA on iOS)');
-    updateNotifUi();
+    const msg = 'Notifications require a supported browser (or Home Screen PWA on iOS).';
+    toast(msg);
+    updateNotifUi(msg);
     return;
   }
   if (Notification.permission === 'granted' && notifsEnabled) {
@@ -984,11 +993,25 @@ async function toggleDeviceNotifications(fromSettings = false) {
     toast('Notifications muted on this device');
     return;
   }
-  const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+  let perm = Notification.permission;
+  if (perm !== 'granted') {
+    try {
+      perm = await Notification.requestPermission();
+    } catch (err) {
+      const msg = 'Notification request failed: ' + (err?.message || String(err));
+      saveNotifPref(false);
+      updateNotifUi(msg);
+      toast(msg);
+      return;
+    }
+  }
   if (perm !== 'granted') {
     saveNotifPref(false);
-    updateNotifUi();
-    toast('Notification permission was not granted');
+    const msg = perm === 'denied'
+      ? 'Blocked (permission: denied). Enable Notifications in your phone App Info or Chrome Site Settings for coreylanier.github.io.'
+      : 'Prompt dismissed (permission: default). Tap again or allow Notifications in Chrome Site Settings.';
+    updateNotifUi(msg);
+    toast(msg);
     return;
   }
   saveNotifPref(true);
