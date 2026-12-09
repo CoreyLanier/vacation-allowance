@@ -7,6 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Disney Allowance" />
+  <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230f172a'/><text y='.9em' x='50%' text-anchor='middle' font-size='70'>🏰</text></svg>" />
   <title>Disney Allowance Tracker</title>
   <style>
@@ -29,7 +30,7 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      padding: 14px 14px 72px;
+      padding: 14px 14px 76px;
       max-width: 520px;
       margin-inline: auto;
     }
@@ -86,6 +87,13 @@
     }
     .kid-hero-label { font-size: 0.82rem; color: var(--muted); font-weight: 600; }
     .kid-hero-val { font-size: 2rem; font-weight: 900; margin: 2px 0; letter-spacing: -0.02em; }
+    .calc-result {
+      margin-top: 8px; padding: 10px 12px; border-radius: 10px; font-size: 0.84rem;
+      line-height: 1.38; background: var(--bg); border: 1px solid var(--border); color: var(--muted);
+    }
+    .calc-result.ok { border-color: var(--green); color: #bbf7d0; background: rgba(34, 197, 94, 0.12); }
+    .calc-result.borrow { border-color: var(--amber); color: #fde68a; background: rgba(245, 158, 11, 0.14); }
+    .calc-result.over { border-color: var(--red); color: #fecaca; background: rgba(248, 113, 113, 0.14); }
     .hero-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
     .stat-box {
       background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
@@ -116,6 +124,12 @@
       width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text);
       border-radius: 10px; padding: 11px 12px; font-size: 0.96rem; font-family: inherit;
     }
+    .pass-wrap { position: relative; display: flex; align-items: center; }
+    .pass-wrap input { padding-right: 58px; }
+    .pass-toggle {
+      position: absolute; right: 6px; background: var(--card-2); border: 1px solid var(--border);
+      color: var(--muted); border-radius: 7px; padding: 5px 8px; font-size: 0.72rem; font-weight: 700;
+    }
     .borrow-box {
       background: rgba(245, 158, 11, 0.14); border: 1px solid var(--amber);
       border-radius: 12px; padding: 10px 12px; margin-bottom: 10px;
@@ -129,6 +143,7 @@
     }
     .submit-btn.bonus { background: var(--green); color: #052e16; }
     .submit-btn.gift { background: var(--purple); color: #2e1065; }
+    .submit-btn.danger { background: var(--red); color: #450a0a; }
     .submit-btn:disabled { opacity: 0.45; cursor: not-allowed; }
     .secondary-btn {
       display: block; text-align: center; width: 100%; padding: 10px; border-radius: 10px;
@@ -147,6 +162,7 @@
     .badge-borrow { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
     .badge-bonus { background: rgba(34, 197, 94, 0.2); color: #86efac; }
     .badge-gift { background: rgba(167, 139, 250, 0.2); color: #ddd6fe; }
+    .badge-split { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
     .tx-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .mini-btn {
       background: transparent; border: 1px solid var(--border); color: var(--muted);
@@ -164,6 +180,11 @@
     }
     .field { margin-bottom: 10px; }
     .field label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+    .checkbox-row {
+      display: flex; align-items: center; gap: 8px; font-size: 0.84rem;
+      color: var(--text); margin-bottom: 12px; cursor: pointer;
+    }
+    .checkbox-row input { width: 18px; height: 18px; flex-shrink: 0; }
     .err-text { color: var(--red); font-size: 0.82rem; font-weight: 600; margin-bottom: 8px; }
     .toast {
       position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
@@ -262,18 +283,27 @@
         <div id="joinFields">
           <div class="field">
             <label for="gatePassword">Password (Adult or Kid)</label>
-            <input type="password" id="gatePassword" placeholder="Enter Adult or Kid password" />
+            <div class="pass-wrap">
+              <input type="password" id="gatePassword" placeholder="Enter Adult or Kid password" />
+              <button type="button" class="pass-toggle" data-action="toggle-pass" data-target="gatePassword">Show</button>
+            </div>
           </div>
         </div>
 
         <div id="createFields" class="hidden">
           <div class="field">
             <label for="createAdultPass">Adult Password (required — full edit &amp; settings)</label>
-            <input type="password" id="createAdultPass" placeholder="Set Adult password (min 4 chars)" />
+            <div class="pass-wrap">
+              <input type="password" id="createAdultPass" placeholder="Set Adult password (min 4 chars)" />
+              <button type="button" class="pass-toggle" data-action="toggle-pass" data-target="createAdultPass">Show</button>
+            </div>
           </div>
           <div class="field">
             <label for="createKidPass">Kid Password (required — read-only view for kids)</label>
-            <input type="password" id="createKidPass" placeholder="Set Kid password (min 4 chars)" />
+            <div class="pass-wrap">
+              <input type="password" id="createKidPass" placeholder="Set Kid password (min 4 chars)" />
+              <button type="button" class="pass-toggle" data-action="toggle-pass" data-target="createKidPass">Show</button>
+            </div>
           </div>
         </div>
 
@@ -297,7 +327,7 @@
           <div class="field"><label>Child 2 Name</label><input type="text" id="setKid2" /></div>
         </div>
         <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
-          <div class="field"><label>Daily ($)</label><input type="number" id="setDaily" step="1" min="1" /></div>
+          <div class="field"><label>Daily ($)</label><input type="number" id="setDaily" step="1" min="0" /></div>
           <div class="field"><label>Total Days</label><input type="number" id="setDays" step="1" min="1" /></div>
           <div class="field"><label>Current Day</label><input type="number" id="setCurrDay" step="1" min="1" /></div>
         </div>
@@ -308,8 +338,20 @@
         </div>
 
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:4px;">
-          <div class="field"><label>New Adult Password (optional)</label><input type="password" id="setNewAdultPass" placeholder="Leave blank to keep" /></div>
-          <div class="field"><label>New Kid Password (optional)</label><input type="password" id="setNewKidPass" placeholder="Leave blank to keep" /></div>
+          <div class="field">
+            <label>New Adult Password</label>
+            <div class="pass-wrap">
+              <input type="password" id="setNewAdultPass" placeholder="Leave blank" />
+              <button type="button" class="pass-toggle" data-action="toggle-pass" data-target="setNewAdultPass">Show</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>New Kid Password</label>
+            <div class="pass-wrap">
+              <input type="password" id="setNewKidPass" placeholder="Leave blank" />
+              <button type="button" class="pass-toggle" data-action="toggle-pass" data-target="setNewKidPass">Show</button>
+            </div>
+          </div>
         </div>
 
         <button type="submit" class="submit-btn">Save &amp; Sync</button>
@@ -340,6 +382,8 @@
       <form id="editTxForm">
         <input type="hidden" id="editTxKid" />
         <input type="hidden" id="editTxId" />
+        <input type="hidden" id="editPartnerKid" />
+        <input type="hidden" id="editPartnerId" />
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
           <div class="field">
             <label>Type</label>
@@ -362,8 +406,26 @@
           <label>Note</label>
           <input type="text" id="editTxNote" placeholder="Item or reason" />
         </div>
+        <label id="editSplitWrap" class="checkbox-row hidden">
+          <input type="checkbox" id="editSplitSync" checked />
+          <span id="editSplitLabel">Also apply these changes to the paired split entry</span>
+        </label>
         <button type="submit" class="submit-btn">Save Changes</button>
       </form>
+    </div>
+  </div>
+
+  <!-- Linked Split Delete Choice Modal -->
+  <div id="splitDelModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <strong style="font-size:1.05rem;">Delete Split Purchase?</strong>
+        <button class="icon-btn" data-action="close-split-del">✕</button>
+      </div>
+      <p id="splitDelMsg" style="font-size:0.86rem; color:var(--muted); margin:0 0 14px; line-height:1.4;"></p>
+      <button type="button" class="submit-btn danger" data-action="confirm-del-split" data-scope="both">Delete Both Halves</button>
+      <button type="button" class="secondary-btn" data-action="confirm-del-split" data-scope="single" id="splitDelSingleBtn">Delete This Half Only</button>
+      <button type="button" class="secondary-btn" data-action="close-split-del">Cancel</button>
     </div>
   </div>
 
@@ -374,21 +436,33 @@
       const DB_URL = 'https://disney-allowance-default-rtdb.firebaseio.com';
       const SESSION_KEY = 'disney_allowance_session_v2';
       const LEGACY_SESSION_KEY = 'disney_allowance_locked_session_v1';
-      const QUEUE_KEY = 'disney_allowance_pending_queue_v1';
+      const QUEUE_KEY = 'disney_allowance_pending_queue_v2';
       const UI_KEY = 'disney_allowance_ui_v1';
+      const PBKDF2_ITERATIONS = 100000;
 
       let gateMode = 'join';
       let session = null; // { roomId, role: 'adult' | 'kid', auth, tracker }
       let uiState = { activeTab: 'kid1', entryMode: 'spend' };
       let sseSource = null;
       let isFlushing = false;
+      let etagSupported = true;
       let lastUndo = null;
       let knownBonusIds = new Set();
+      let lastRenderedTab = null;
+      let lastRenderedSig = '';
+      let summaryOpen = false;
+      let pendingSplitDelete = null;
 
       const toCents = (n) => Math.round((Number(n) || 0) * 100);
       const fromCents = (c) => c / 100;
       const fmt = (n) => '$' + Number(n || 0).toFixed(2);
       const esc = (s) => String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+      function parseNonNegNumber(val, fallback) {
+        if (val === '' || val === null || val === undefined) return fallback;
+        const n = Number(val);
+        return Number.isFinite(n) && n >= 0 ? n : fallback;
+      }
 
       function todayLocalStr() {
         const d = new Date();
@@ -437,7 +511,7 @@
 
       function normalizeTx(t, fallbackDay) {
         const validTypes = ['spend', 'bonus', 'gift'];
-        return {
+        const tx = {
           id: t.id || ('tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
           type: validTypes.includes(t.type) ? t.type : 'spend',
           amount: Number(t.amount) || 0,
@@ -447,15 +521,52 @@
           createdAt: Number(t.createdAt) || 0,
           borrowed: Boolean(t.borrowed)
         };
+        if (t.splitGroupId) tx.splitGroupId = String(t.splitGroupId);
+        return tx;
+      }
+
+      function recomputeBorrowedFlags(tracker, kidKey) {
+        const list = tracker.kids[kidKey]?.transactions;
+        if (!Array.isArray(list)) return;
+        const dailyCents = toCents(tracker.dailyAllowance);
+        const order = list
+          .map((t, idx) => ({ t, idx }))
+          .sort((a, b) =>
+            ((a.t.day || 1) - (b.t.day || 1)) ||
+            ((a.t.createdAt || 0) - (b.t.createdAt || 0)) ||
+            (a.idx - b.idx)
+          );
+
+        let spentCents = 0, bonusCents = 0, giftCents = 0;
+        order.forEach(({ t }) => {
+          const amtCents = toCents(t.amount);
+          const unlockedCents = dailyCents * (Number(t.day) || 1);
+          if (t.type === 'bonus') {
+            bonusCents += amtCents;
+            t.borrowed = false;
+          } else if (t.type === 'gift') {
+            giftCents += amtCents;
+            t.borrowed = false;
+          } else {
+            spentCents += amtCents;
+            t.borrowed = (unlockedCents + bonusCents + giftCents - spentCents) < 0;
+          }
+        });
+      }
+
+      function recomputeAllBorrowed(tracker) {
+        recomputeBorrowedFlags(tracker, 'kid1');
+        recomputeBorrowedFlags(tracker, 'kid2');
       }
 
       function normalizeTracker(parsed) {
         if (parsed && parsed.kids && parsed.kids.kid1 && parsed.kids.kid2) {
-          const curDay = Number(parsed.currentDay) || 1;
+          const curDay = Math.max(1, Number(parsed.currentDay) || 1);
+          const totalDays = Math.max(1, Number(parsed.totalDays) || 6);
           return {
-            dailyAllowance: Number(parsed.dailyAllowance) || 25,
-            totalDays: Number(parsed.totalDays) || 6,
-            currentDay: curDay,
+            dailyAllowance: parseNonNegNumber(parsed.dailyAllowance, 25),
+            totalDays,
+            currentDay: Math.min(totalDays, curDay),
             tripStartDate: parsed.tripStartDate || '',
             dayOverrideDate: parsed.dayOverrideDate || '',
             kids: {
@@ -479,7 +590,8 @@
         if (parsed && parsed.settings && Array.isArray(parsed.transactions)) {
           const k1Name = parsed.settings.kid1 || 'Sophia';
           const k2Name = parsed.settings.kid2 || 'Carter';
-          const curDay = Number(parsed.settings.currentDay) || 1;
+          const curDay = Math.max(1, Number(parsed.settings.currentDay) || 1);
+          const totalDays = Math.max(1, Number(parsed.settings.totalDays) || 6);
           const k1Tx = [], k2Tx = [];
           [...parsed.transactions].reverse().forEach(t => {
             const item = normalizeTx(t, curDay);
@@ -487,9 +599,9 @@
             else k1Tx.push(item);
           });
           return {
-            dailyAllowance: Number(parsed.settings.dailyAllowance) || 25,
-            totalDays: Number(parsed.settings.totalDays) || 6,
-            currentDay: curDay,
+            dailyAllowance: parseNonNegNumber(parsed.settings.dailyAllowance, 25),
+            totalDays,
+            currentDay: Math.min(totalDays, curDay),
             tripStartDate: '',
             dayOverrideDate: '',
             kids: {
@@ -510,13 +622,24 @@
       }
 
       function randomSalt() {
-        const arr = new Uint8Array(12);
+        const arr = new Uint8Array(16);
         crypto.getRandomValues(arr);
         return Array.from(arr, b => b.toString(16).padStart(2, '0')).join('');
       }
 
-      async function hashSecret(salt, password) {
+      async function deriveHash(salt, password, kdf) {
         const enc = new TextEncoder();
+        if (kdf === 'pbkdf2') {
+          const keyMaterial = await crypto.subtle.importKey(
+            'raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']
+          );
+          const bits = await crypto.subtle.deriveBits(
+            { name: 'PBKDF2', salt: enc.encode(salt), iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
+            keyMaterial,
+            256
+          );
+          return Array.from(new Uint8Array(bits), b => b.toString(16).padStart(2, '0')).join('');
+        }
         const buf = await crypto.subtle.digest('SHA-256', enc.encode(`${salt}:${password}`));
         return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
       }
@@ -577,7 +700,7 @@
         if (undoAction) {
           lastUndo = undoAction;
           el.innerHTML = `<span>${esc(msg)}</span><button class="toast-undo" data-action="undo-delete">Undo</button>`;
-          window._toastTimer = setTimeout(() => { el.classList.add('hidden'); lastUndo = null; }, 5000);
+          window._toastTimer = setTimeout(() => { el.classList.add('hidden'); lastUndo = null; }, 5500);
         } else {
           lastUndo = null;
           el.textContent = msg;
@@ -604,26 +727,50 @@
         return ids;
       }
 
+      function findSplitPartner(kidKey, tx) {
+        if (!tx || !tx.splitGroupId) return null;
+        const otherKey = kidKey === 'kid1' ? 'kid2' : 'kid1';
+        const partner = (session.tracker.kids[otherKey]?.transactions || [])
+          .find(t => t.splitGroupId === tx.splitGroupId);
+        return partner ? { kidKey: otherKey, tx: partner } : null;
+      }
+
       function applyMutationToState(state, mut) {
         const tracker = state.tracker;
         if (mut.type === 'ADD_TX') {
           const list = tracker.kids[mut.kidKey].transactions;
-          if (!list.some(t => t.id === mut.tx.id)) list.push(mut.tx);
+          if (!list.some(t => t.id === mut.tx.id)) list.push({ ...mut.tx });
+          recomputeBorrowedFlags(tracker, mut.kidKey);
         } else if (mut.type === 'ADD_SPLIT_TX') {
-          if (!tracker.kids.kid1.transactions.some(t => t.id === mut.tx1.id)) tracker.kids.kid1.transactions.push(mut.tx1);
-          if (!tracker.kids.kid2.transactions.some(t => t.id === mut.tx2.id)) tracker.kids.kid2.transactions.push(mut.tx2);
+          if (!tracker.kids.kid1.transactions.some(t => t.id === mut.tx1.id)) tracker.kids.kid1.transactions.push({ ...mut.tx1 });
+          if (!tracker.kids.kid2.transactions.some(t => t.id === mut.tx2.id)) tracker.kids.kid2.transactions.push({ ...mut.tx2 });
+          recomputeAllBorrowed(tracker);
         } else if (mut.type === 'EDIT_TX') {
           const list = tracker.kids[mut.kidKey].transactions;
           const idx = list.findIndex(t => t.id === mut.txId);
           if (idx !== -1) list[idx] = { ...list[idx], ...mut.updates };
+          if (mut.partnerKidKey && mut.partnerTxId && mut.partnerUpdates) {
+            const pList = tracker.kids[mut.partnerKidKey].transactions;
+            const pIdx = pList.findIndex(t => t.id === mut.partnerTxId);
+            if (pIdx !== -1) pList[pIdx] = { ...pList[pIdx], ...mut.partnerUpdates };
+          }
+          recomputeAllBorrowed(tracker);
         } else if (mut.type === 'DELETE_TX') {
-          tracker.kids[mut.kidKey].transactions = tracker.kids[mut.kidKey].transactions.filter(t => t.id !== mut.txId);
+          const targets = Array.isArray(mut.targets) ? mut.targets : [{ kidKey: mut.kidKey, txId: mut.txId }];
+          targets.forEach(({ kidKey, txId }) => {
+            tracker.kids[kidKey].transactions = tracker.kids[kidKey].transactions.filter(t => t.id !== txId);
+          });
+          recomputeAllBorrowed(tracker);
         } else if (mut.type === 'RESTORE_TX') {
-          const list = tracker.kids[mut.kidKey].transactions;
-          if (!list.some(t => t.id === mut.tx.id)) list.push(mut.tx);
+          const items = Array.isArray(mut.items) ? mut.items : [{ kidKey: mut.kidKey, tx: mut.tx }];
+          items.forEach(({ kidKey, tx }) => {
+            const list = tracker.kids[kidKey].transactions;
+            if (!list.some(t => t.id === tx.id)) list.push({ ...tx });
+          });
+          recomputeAllBorrowed(tracker);
         } else if (mut.type === 'SET_DAY') {
           tracker.currentDay = mut.currentDay;
-          tracker.dayOverrideDate = mut.dayOverrideDate || '';
+          if (mut.dayOverrideDate !== undefined) tracker.dayOverrideDate = mut.dayOverrideDate;
         } else if (mut.type === 'UPDATE_SETTINGS') {
           tracker.kids.kid1.name = mut.settings.kid1Name;
           tracker.kids.kid2.name = mut.settings.kid2Name;
@@ -633,68 +780,142 @@
           tracker.tripStartDate = mut.settings.tripStartDate;
           tracker.dayOverrideDate = mut.settings.dayOverrideDate;
           if (mut.auth) state.auth = mut.auth;
+          recomputeAllBorrowed(tracker);
         } else if (mut.type === 'IMPORT_TRACKER') {
           state.tracker = normalizeTracker(mut.tracker);
+          recomputeAllBorrowed(state.tracker);
+        }
+      }
+
+      async function fetchRoomWithOptionalEtag(url) {
+        if (etagSupported) {
+          try {
+            const res = await fetch(url, {
+              cache: 'no-store',
+              headers: { 'X-Firebase-ETag': 'true' }
+            });
+            return { res, etag: res.headers.get('ETag') };
+          } catch (_) {
+            // Could be CORS rejection on custom header OR offline; test plain GET
+            const plainRes = await fetch(url, { cache: 'no-store' });
+            etagSupported = false;
+            return { res: plainRes, etag: null };
+          }
+        }
+        const res = await fetch(url, { cache: 'no-store' });
+        return { res, etag: null };
+      }
+
+      async function putRoomWithOptionalEtag(url, bodyStr, etag) {
+        const headers = { 'Content-Type': 'application/json' };
+        if (etagSupported && etag) headers['If-Match'] = etag;
+        try {
+          return await fetch(url, { method: 'PUT', headers, body: bodyStr });
+        } catch (err) {
+          if (headers['If-Match']) {
+            // Retry once without If-Match in case CORS rejected it
+            etagSupported = false;
+            return await fetch(url, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: bodyStr
+            });
+          }
+          throw err;
         }
       }
 
       async function enqueueMutation(mut) {
         if (!session || session.role !== 'adult') return;
+        const mutId = 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
         applyMutationToState(session, mut);
         saveSession();
-        render();
+        render(true);
 
         const q = getQueue();
-        q.push({ roomId: session.roomId, mut });
+        q.push({ mutId, roomId: session.roomId, mut });
         setQueue(q);
         await flushQueue();
       }
 
       async function flushQueue() {
         if (!session || session.role !== 'adult' || isFlushing) return;
-        const allQ = getQueue();
-        const roomQ = allQ.filter(item => item.roomId === session.roomId);
+        const roomQ = getQueue().filter(item => item.roomId === session.roomId);
         if (!roomQ.length) return;
 
         isFlushing = true;
+        let succeeded = false;
         setStatus(`Saving ${session.roomId}...`, 'warn');
+
         try {
-          const getRes = await fetch(roomUrl(session.roomId), { cache: 'no-store' });
-          if (!getRes.ok) throw new Error('HTTP ' + getRes.status);
-          const remote = await getRes.json();
-          if (!remote || !remote.auth) throw new Error('Room missing');
+          const url = roomUrl(session.roomId);
+          const flushedIds = new Set(roomQ.map(item => item.mutId));
+          const hasDayMut = roomQ.some(i => i.mut.type === 'SET_DAY' || i.mut.type === 'UPDATE_SETTINGS');
 
-          const merged = {
-            auth: remote.auth,
-            tracker: normalizeTracker(remote.tracker || makeBlankTracker())
-          };
-          roomQ.forEach(item => applyMutationToState(merged, item.mut));
+          let merged = null;
+          for (let attempt = 0; attempt < 5; attempt++) {
+            const { res: getRes, etag } = await fetchRoomWithOptionalEtag(url);
+            if (!getRes.ok) throw new Error('HTTP ' + getRes.status);
+            const remote = await getRes.json();
+            if (!remote || !remote.auth) throw new Error('Room missing');
 
-          const putRes = await fetch(roomUrl(session.roomId), {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
+            merged = {
+              auth: remote.auth,
+              tracker: normalizeTracker(remote.tracker || makeBlankTracker())
+            };
+            if (!hasDayMut) applyAutoDayIfNeeded(merged.tracker);
+            roomQ.forEach(item => applyMutationToState(merged, item.mut));
+
+            const payloadStr = JSON.stringify({
               updatedAt: Date.now(),
               auth: merged.auth,
               tracker: merged.tracker
-            })
-          });
-          if (!putRes.ok) throw new Error('HTTP ' + putRes.status);
+            });
 
-          // Remove flushed items
-          const remaining = getQueue().slice(allQ.length);
-          setQueue(remaining);
+            const putRes = await putRoomWithOptionalEtag(url, payloadStr, etag);
+            if (putRes.status === 412) continue; // ETag conflict -> re-pull & retry merge
+            if (!putRes.ok) throw new Error('HTTP ' + putRes.status);
+
+            succeeded = true;
+            break;
+          }
+
+          if (!succeeded) throw new Error('Sync conflict retry limit reached');
+
+          // Remove ONLY the exact mutation IDs that were flushed
+          const remainingAll = getQueue().filter(item => !flushedIds.has(item.mutId));
+          setQueue(remainingAll);
+
+          // Re-apply any new mutations queued while this flush was in flight
+          const newlyQueuedForRoom = remainingAll.filter(item => item.roomId === session.roomId);
+          newlyQueuedForRoom.forEach(item => applyMutationToState(merged, item.mut));
 
           session.auth = merged.auth;
           session.tracker = merged.tracker;
           saveSession();
           render();
-          setStatus(`Room ${session.roomId} • Adult View (Live)`, 'live');
+
+          if (!newlyQueuedForRoom.length) {
+            setStatus(`Room ${session.roomId} • Adult View (Live)`, 'live');
+          }
         } catch (_) {
           const pendingCount = getQueue().filter(i => i.roomId === session.roomId).length;
           setStatus(`Room ${session.roomId} • Offline (${pendingCount} queued)`, 'warn');
         } finally {
           isFlushing = false;
+          if (succeeded && session && getQueue().some(i => i.roomId === session.roomId)) {
+            flushQueue();
+          }
+        }
+      }
+
+      async function persistAutoDayIfAdult(changed) {
+        if (changed && session && session.role === 'adult') {
+          await enqueueMutation({
+            type: 'SET_DAY',
+            currentDay: session.tracker.currentDay,
+            dayOverrideDate: ''
+          });
         }
       }
 
@@ -714,14 +935,12 @@
             if (!session || !data || !data.auth) return;
             const prevBonus = knownBonusIds;
             const incomingTracker = normalizeTracker(data.tracker || makeBlankTracker());
-            applyAutoDayIfNeeded(incomingTracker);
+            const autoChanged = applyAutoDayIfNeeded(incomingTracker);
 
-            // Re-apply any unsynced local mutations on top of remote data
             const pending = getQueue().filter(i => i.roomId === session.roomId);
             const merged = { auth: data.auth, tracker: incomingTracker };
             pending.forEach(item => applyMutationToState(merged, item.mut));
 
-            // Check for newly arrived bonuses in Kid View
             if (session.role === 'kid') {
               ['kid1', 'kid2'].forEach(k => {
                 (merged.tracker.kids[k]?.transactions || []).forEach(t => {
@@ -736,13 +955,16 @@
             session.auth = merged.auth;
             session.tracker = merged.tracker;
             saveSession();
-            render();
+            render(); // Echo-suppressed if identical to lastRenderedSig
+
             const roleLabel = session.role === 'adult' ? 'Adult View' : 'Kid View';
             if (pending.length) {
               setStatus(`Room ${session.roomId} • Offline (${pending.length} queued)`, 'warn');
             } else {
               setStatus(`Room ${session.roomId} • ${roleLabel} (Live)`, 'live');
             }
+
+            if (autoChanged && !pending.length) persistAutoDayIfAdult(true);
           };
 
           sseSource.addEventListener('put', (e) => {
@@ -759,7 +981,13 @@
 
           sseSource.onerror = () => {
             if (session) {
-              setStatus(`Room ${session.roomId} • Reconnecting...`, 'warn');
+              const pendingCount = getQueue().filter(i => i.roomId === session.roomId).length;
+              setStatus(
+                pendingCount
+                  ? `Room ${session.roomId} • Offline (${pendingCount} queued)`
+                  : `Room ${session.roomId} • Reconnecting...`,
+                'warn'
+              );
             }
           };
         } catch (_) {}
@@ -778,17 +1006,35 @@
             return;
           }
           const incomingTracker = normalizeTracker(data.tracker || makeBlankTracker());
-          applyAutoDayIfNeeded(incomingTracker);
-          session.auth = data.auth;
-          session.tracker = incomingTracker;
+          const autoChanged = applyAutoDayIfNeeded(incomingTracker);
+
+          // Re-apply any still-pending offline mutations so manual Sync never wipes them
+          const pending = getQueue().filter(i => i.roomId === session.roomId);
+          const merged = { auth: data.auth, tracker: incomingTracker };
+          pending.forEach(item => applyMutationToState(merged, item.mut));
+
+          session.auth = merged.auth;
+          session.tracker = merged.tracker;
           knownBonusIds = snapshotBonusIds(session.tracker);
           saveSession();
           render();
+
           const roleLabel = session.role === 'adult' ? 'Adult View' : 'Kid View';
-          setStatus(`Room ${session.roomId} • ${roleLabel} (Live)`, 'live');
+          if (pending.length) {
+            setStatus(`Room ${session.roomId} • Offline (${pending.length} queued)`, 'warn');
+          } else {
+            setStatus(`Room ${session.roomId} • ${roleLabel} (Live)`, 'live');
+            if (autoChanged) await persistAutoDayIfAdult(true);
+          }
           if (showMsg) toast('Synced room ' + session.roomId);
         } catch (_) {
-          setStatus(`Room ${session.roomId} • Offline cache`, 'err');
+          const pendingCount = getQueue().filter(i => i.roomId === session.roomId).length;
+          setStatus(
+            pendingCount
+              ? `Room ${session.roomId} • Offline (${pendingCount} queued)`
+              : `Room ${session.roomId} • Offline cache`,
+            'err'
+          );
           if (showMsg) toast('Could not reach database');
         }
       }
@@ -796,10 +1042,14 @@
       function lockApp(prefillRoom) {
         stopRealtimeSync();
         session = null;
+        lastRenderedSig = '';
+        lastRenderedTab = null;
         saveSession();
+        try { sessionStorage.removeItem(LEGACY_SESSION_KEY); } catch (_) {}
         document.getElementById('appShell').classList.add('hidden');
         document.getElementById('settingsModal').classList.add('hidden');
         document.getElementById('editTxModal').classList.add('hidden');
+        document.getElementById('splitDelModal').classList.add('hidden');
         document.getElementById('authGate').classList.remove('hidden');
         document.getElementById('gatePassword').value = '';
         document.getElementById('createAdultPass').value = '';
@@ -823,19 +1073,23 @@
         }
 
         const adultSalt = data.auth.adultSalt || data.auth.salt;
+        const adultKdf = data.auth.adultKdf || 'sha256';
         const kidSalt = data.auth.kidSalt || data.auth.salt;
+        const kidKdf = data.auth.kidKdf || 'sha256';
+
         let role = null;
-        if (data.auth.adultHash && (await hashSecret(adultSalt, password)) === data.auth.adultHash) role = 'adult';
-        else if (data.auth.kidHash && (await hashSecret(kidSalt, password)) === data.auth.kidHash) role = 'kid';
+        if (data.auth.adultHash && (await deriveHash(adultSalt, password, adultKdf)) === data.auth.adultHash) role = 'adult';
+        else if (data.auth.kidHash && (await deriveHash(kidSalt, password, kidKdf)) === data.auth.kidHash) role = 'kid';
 
         if (!role) throw new Error('Incorrect password for room ' + roomId);
 
         const tracker = normalizeTracker(data.tracker || makeBlankTracker());
-        applyAutoDayIfNeeded(tracker);
+        const autoChanged = applyAutoDayIfNeeded(tracker);
         session = { roomId, role, auth: data.auth, tracker };
         knownBonusIds = snapshotBonusIds(tracker);
         saveSession();
         enterUnlockedApp();
+        if (autoChanged) await persistAutoDayIfAdult(true);
         toast(`Unlocked ${roomId} (${role === 'adult' ? 'Adult View' : 'Kid View'})`);
       }
 
@@ -859,9 +1113,11 @@
         const auth = {
           salt: adultSalt,
           adultSalt,
+          adultKdf: 'pbkdf2',
           kidSalt,
-          adultHash: await hashSecret(adultSalt, adultPass),
-          kidHash: await hashSecret(kidSalt, kidPass)
+          kidKdf: 'pbkdf2',
+          adultHash: await deriveHash(adultSalt, adultPass, 'pbkdf2'),
+          kidHash: await deriveHash(kidSalt, kidPass, 'pbkdf2')
         };
         const tracker = makeBlankTracker();
         const payload = { updatedAt: Date.now(), auth, tracker };
@@ -885,7 +1141,7 @@
         document.getElementById('appShell').classList.remove('hidden');
         const roleLabel = session.role === 'adult' ? 'Adult View' : 'Kid View';
         setStatus(`Room ${session.roomId} • ${roleLabel}`, 'live');
-        render();
+        render(true);
         startRealtimeSync();
         if (session.role === 'adult') flushQueue();
       }
@@ -920,10 +1176,79 @@
         };
       }
 
+      function calcProgressPct(st) {
+        const pool = st.baseCap + st.bonus + st.gift;
+        if (pool <= 0) return 0;
+        return Math.max(0, Math.min(100, (st.totalRemaining / pool) * 100));
+      }
+
       function progressClass(pct) {
         if (pct <= 20) return 'low';
         if (pct <= 50) return 'mid';
         return '';
+      }
+
+      function getSplitShares(totalCents) {
+        const existingGroups = new Set();
+        ['kid1', 'kid2'].forEach(k => {
+          (session.tracker.kids[k]?.transactions || []).forEach(t => {
+            if (t.splitGroupId) existingGroups.add(t.splitGroupId);
+          });
+        });
+        const low = Math.floor(totalCents / 2);
+        const high = totalCents - low;
+        return (existingGroups.size % 2 === 0) ? [high, low] : [low, high];
+      }
+
+      function checkSplitValidation(totalCents) {
+        if (totalCents <= 0) return { valid: false, status: 'empty', shares: [0, 0] };
+        const [share1, share2] = getSplitShares(totalCents);
+        const st1 = calcStats('kid1');
+        const st2 = calcStats('kid2');
+        const k1Name = session.tracker.kids.kid1.name;
+        const k2Name = session.tracker.kids.kid2.name;
+
+        const over = [];
+        if (share1 > toCents(st1.totalRemaining)) over.push(`${k1Name} (${fmt(st1.totalRemaining)} left)`);
+        if (share2 > toCents(st2.totalRemaining)) over.push(`${k2Name} (${fmt(st2.totalRemaining)} left)`);
+        if (over.length) {
+          return {
+            valid: false,
+            status: 'exceeds',
+            shares: [share1, share2],
+            message: `Exceeds total trip remaining for ${over.join(' & ')}.`
+          };
+        }
+
+        const borrows = [];
+        const dailyCents = toCents(session.tracker.dailyAllowance);
+        const nextDay = session.tracker.currentDay + 1;
+        [
+          { name: k1Name, share: share1, st: st1 },
+          { name: k2Name, share: share2, st: st2 }
+        ].forEach(({ name, share, st }) => {
+          const availCents = toCents(st.availableToday);
+          if (share > availCents) {
+            const borrowAmt = share - Math.max(0, availCents);
+            const newBorrowed = toCents(st.borrowed) + borrowAmt;
+            const nextStart = Math.max(0, dailyCents - newBorrowed);
+            const nextPart = nextDay <= session.tracker.totalDays
+              ? ` (Day ${nextDay} starts at ${fmt(fromCents(nextStart))})`
+              : '';
+            borrows.push(`${name} borrows ${fmt(fromCents(borrowAmt))}${nextPart}`);
+          }
+        });
+
+        if (borrows.length) {
+          return {
+            valid: true,
+            status: 'borrow',
+            shares: [share1, share2],
+            message: `${borrows.join('; ')}. Adult approve?`
+          };
+        }
+
+        return { valid: true, status: 'ok', shares: [share1, share2], message: '' };
       }
 
       function renderSummary(filterKey) {
@@ -947,10 +1272,10 @@
 
         const dayEntries = Object.keys(byDay).map(Number).sort((a, b) => a - b);
         return `
-          <details class="card summary-card">
+          <details class="card summary-card" id="summaryDetails" ${summaryOpen ? 'open' : ''}>
             <summary>
               <span>📊 Trip Summary</span>
-              <span style="font-size:0.78rem; color:var(--muted);">Tap to expand ▾</span>
+              <span style="font-size:0.78rem; color:var(--muted);">Tap to ${summaryOpen ? 'collapse ▴' : 'expand ▾'}</span>
             </summary>
             <div class="summary-grid">
               <div class="stat-box"><div class="stat-label">Total Spent</div><div class="stat-val" style="font-size:1.1rem;">${fmt(fromCents(totalSpent))}</div></div>
@@ -996,6 +1321,7 @@
                       ${!filterKey ? `<strong>${esc(t.kidName)}:</strong> ` : ''}${esc(t.note || defaultLabel)}
                       ${t.type === 'bonus' ? '<span class="badge badge-bonus">⭐ Bonus</span>' : ''}
                       ${t.type === 'gift' ? '<span class="badge badge-gift">🎁 Gift</span>' : ''}
+                      ${t.splitGroupId ? '<span class="badge badge-split">Split</span>' : ''}
                       ${t.borrowed ? '<span class="badge badge-borrow">Borrowed</span>' : ''}
                     </div>
                     <div style="font-size:0.74rem; color:var(--muted);">Day ${esc(t.day || session.tracker.currentDay)}${t.timeLabel ? ' • ' + esc(t.timeLabel) : ''}</div>
@@ -1062,31 +1388,107 @@
         const amtEl = document.getElementById('splitAmtInput');
         const btnEl = document.getElementById('splitSubmitBtn');
         const hintEl = document.getElementById('splitHint');
-        if (!amtEl || !btnEl || !hintEl) return;
+        const alertEl = document.getElementById('splitBorrowAlert');
+        const msgEl = document.getElementById('splitBorrowMsg');
+        const checkEl = document.getElementById('splitBorrowCheck');
+        if (!amtEl || !btnEl || !hintEl || !alertEl || !checkEl) return;
+
         const totalCents = toCents(amtEl.value);
-        if (totalCents <= 0) {
-          btnEl.disabled = true;
+        const check = checkSplitValidation(totalCents);
+
+        if (check.status === 'empty') {
           hintEl.textContent = 'Splits evenly between both kids.';
+          alertEl.classList.add('hidden');
+          btnEl.disabled = true;
           return;
         }
-        const half1 = Math.ceil(totalCents / 2);
-        const half2 = totalCents - half1;
-        hintEl.textContent = `${session.tracker.kids.kid1.name}: ${fmt(fromCents(half1))} • ${session.tracker.kids.kid2.name}: ${fmt(fromCents(half2))}`;
-        btnEl.disabled = false;
+
+        hintEl.textContent = `${session.tracker.kids.kid1.name}: ${fmt(fromCents(check.shares[0]))} • ${session.tracker.kids.kid2.name}: ${fmt(fromCents(check.shares[1]))}`;
+
+        if (check.status === 'exceeds') {
+          alertEl.classList.remove('hidden');
+          msgEl.textContent = check.message;
+          checkEl.classList.add('hidden');
+          btnEl.disabled = true;
+        } else if (check.status === 'borrow') {
+          alertEl.classList.remove('hidden');
+          msgEl.textContent = check.message;
+          checkEl.classList.remove('hidden');
+          btnEl.disabled = !checkEl.checked;
+        } else {
+          alertEl.classList.add('hidden');
+          btnEl.disabled = false;
+        }
       }
 
-      function render() {
+      function evaluateKidCalc() {
+        const input = document.getElementById('kidCalcInput');
+        const out = document.getElementById('kidCalcResult');
+        if (!input || !out || uiState.activeTab === 'both') return;
+
+        const priceCents = toCents(input.value);
+        if (priceCents <= 0) {
+          out.className = 'calc-result';
+          out.textContent = 'Type a price to check if you can afford it.';
+          return;
+        }
+
+        const st = calcStats(uiState.activeTab);
+        const availCents = toCents(st.availableToday);
+        const remCents = toCents(st.totalRemaining);
+
+        if (priceCents <= availCents) {
+          const leftToday = fromCents(availCents - priceCents);
+          const leftTrip = fromCents(remCents - priceCents);
+          out.className = 'calc-result ok';
+          out.textContent = `Yes! You'll still have ${fmt(leftToday)} left today (${fmt(leftTrip)} left for the trip).`;
+        } else if (priceCents <= remCents) {
+          const borrowCents = priceCents - Math.max(0, availCents);
+          const nextDay = session.tracker.currentDay + 1;
+          const dailyCents = toCents(session.tracker.dailyAllowance);
+          const newBorrowed = toCents(st.borrowed) + borrowCents;
+          const nextStart = Math.max(0, dailyCents - newBorrowed);
+          const dayNote = nextDay <= session.tracker.totalDays
+            ? ` Day ${nextDay} would start with ${fmt(fromCents(nextStart))}.`
+            : '';
+          out.className = 'calc-result borrow';
+          out.textContent = `You'd need to borrow ${fmt(fromCents(borrowCents))} from future days.${dayNote} Ask a parent first!`;
+        } else {
+          const shortBy = fromCents(priceCents - Math.max(0, remCents));
+          out.className = 'calc-result over';
+          out.textContent = `Not enough left—that's ${fmt(shortBy)} over your remaining trip total (${fmt(st.totalRemaining)}).`;
+        }
+      }
+
+      function buildRenderSignature() {
+        return JSON.stringify({
+          role: session.role,
+          tab: uiState.activeTab,
+          mode: uiState.entryMode,
+          tracker: session.tracker
+        });
+      }
+
+      function render(force) {
         if (!session) return;
 
-        // Preserve active form inputs across background SSE renders
-        const savedInputs = {
+        const sig = buildRenderSignature();
+        if (!force && sig === lastRenderedSig) return;
+        lastRenderedSig = sig;
+
+        // Only preserve form inputs if staying on the same tab (prevents cross-kid input leak)
+        const sameTab = lastRenderedTab === uiState.activeTab;
+        const savedInputs = sameTab ? {
           activeId: document.activeElement?.id || '',
           amt: document.getElementById('amtInput')?.value ?? null,
           note: document.getElementById('noteInput')?.value ?? null,
           borrow: document.getElementById('borrowCheck')?.checked ?? false,
           splitAmt: document.getElementById('splitAmtInput')?.value ?? null,
-          splitNote: document.getElementById('splitNoteInput')?.value ?? null
-        };
+          splitNote: document.getElementById('splitNoteInput')?.value ?? null,
+          splitBorrow: document.getElementById('splitBorrowCheck')?.checked ?? false,
+          kidCalc: document.getElementById('kidCalcInput')?.value ?? null
+        } : {};
+        lastRenderedTab = uiState.activeTab;
 
         const isAdult = session.role === 'adult';
         const { dailyAllowance, totalDays, currentDay } = session.tracker;
@@ -1098,7 +1500,9 @@
         document.getElementById('tabKid1').textContent = kid1Name;
         document.getElementById('tabKid2').textContent = kid2Name;
         document.getElementById('dayLabel').textContent = `Trip Day ${currentDay} of ${totalDays}`;
-        document.getElementById('unlockSub').textContent = `${fmt(dailyAllowance * currentDay)} base unlocked so far`;
+        document.getElementById('unlockSub').textContent = dailyAllowance === 0
+          ? 'Lump-sum / gift-card budget mode'
+          : `${fmt(dailyAllowance * currentDay)} base unlocked so far`;
 
         ['kid1', 'kid2', 'both'].forEach(t => {
           document.getElementById('tab' + t.charAt(0).toUpperCase() + t.slice(1))
@@ -1115,15 +1519,18 @@
                   <input type="number" id="splitAmtInput" placeholder="Total $" step="0.01" min="0.02" inputmode="decimal" />
                   <input type="text" id="splitNoteInput" placeholder="Shared item (e.g. Popcorn bucket)" />
                 </div>
-                <div id="splitHint" style="font-size:0.78rem; color:var(--muted); margin-bottom:10px;">Splits evenly between both kids.</div>
+                <div id="splitHint" style="font-size:0.78rem; color:var(--muted); margin-bottom:8px;">Splits evenly between both kids.</div>
+                <div id="splitBorrowAlert" class="borrow-box hidden">
+                  <span id="splitBorrowMsg"></span>
+                  <input type="checkbox" id="splitBorrowCheck" style="width:22px; height:22px; flex-shrink:0;" />
+                </div>
                 <button type="submit" id="splitSubmitBtn" class="submit-btn" disabled>Split Purchase Between Both Kids</button>
               </form>
             </div>`;
 
           view.innerHTML = ['kid1', 'kid2'].map(kKey => {
             const st = calcStats(kKey);
-            const totalPool = Math.max(1, st.baseCap + st.bonus + st.gift);
-            const pct = Math.max(0, Math.min(100, (st.totalRemaining / totalPool) * 100));
+            const pct = calcProgressPct(st);
             return `
               <div class="card">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">
@@ -1150,9 +1557,12 @@
           if (isAdult) {
             const splitAmt = document.getElementById('splitAmtInput');
             const splitNote = document.getElementById('splitNoteInput');
-            if (splitAmt && savedInputs.splitAmt !== null) splitAmt.value = savedInputs.splitAmt;
-            if (splitNote && savedInputs.splitNote !== null) splitNote.value = savedInputs.splitNote;
+            const splitBorrow = document.getElementById('splitBorrowCheck');
+            if (splitAmt && savedInputs.splitAmt !== null && savedInputs.splitAmt !== undefined) splitAmt.value = savedInputs.splitAmt;
+            if (splitNote && savedInputs.splitNote !== null && savedInputs.splitNote !== undefined) splitNote.value = savedInputs.splitNote;
+            if (splitBorrow && savedInputs.splitBorrow) splitBorrow.checked = true;
             if (splitAmt) splitAmt.addEventListener('input', evaluateSplitForm);
+            if (splitBorrow) splitBorrow.addEventListener('change', evaluateSplitForm);
             document.getElementById('splitTxForm')?.addEventListener('submit', handleSplitSubmit);
             evaluateSplitForm();
           }
@@ -1160,8 +1570,7 @@
           const activeKey = uiState.activeTab;
           const activeName = session.tracker.kids[activeKey].name;
           const st = calcStats(activeKey);
-          const totalPool = Math.max(1, st.baseCap + st.bonus + st.gift);
-          const pct = Math.max(0, Math.min(100, (st.totalRemaining / totalPool) * 100));
+          const pct = calcProgressPct(st);
           const mode = uiState.entryMode;
 
           const kidHeroHtml = isAdult ? '' : `
@@ -1169,6 +1578,11 @@
               <div class="kid-hero-label">${st.availableToday < 0 ? 'Borrowed from future days' : `${esc(activeName)}, you have this much to spend today!`}</div>
               <div class="kid-hero-val" style="color:${st.availableToday < 0 ? 'var(--amber)' : 'var(--green)'};">${fmt(Math.abs(st.availableToday))}</div>
               <div style="font-size:0.78rem; color:var(--muted);">Total left for the trip: <strong style="color:var(--text);">${fmt(st.totalRemaining)}</strong></div>
+            </div>
+            <div class="card">
+              <div style="font-weight:700; font-size:0.9rem; margin-bottom:8px;">🛍️ Can I Afford It?</div>
+              <input type="number" id="kidCalcInput" placeholder="Enter price tag ($0.00)" step="0.01" min="0" inputmode="decimal" />
+              <div id="kidCalcResult" class="calc-result">Type a price to check if you can afford it.</div>
             </div>`;
 
           const notePlaceholder = mode === 'bonus'
@@ -1230,14 +1644,28 @@
             const amtInput = document.getElementById('amtInput');
             const noteInput = document.getElementById('noteInput');
             const borrowCheck = document.getElementById('borrowCheck');
-            if (amtInput && savedInputs.amt !== null) amtInput.value = savedInputs.amt;
-            if (noteInput && savedInputs.note !== null) noteInput.value = savedInputs.note;
-            if (borrowCheck) borrowCheck.checked = savedInputs.borrow;
+            if (amtInput && savedInputs.amt !== null && savedInputs.amt !== undefined) amtInput.value = savedInputs.amt;
+            if (noteInput && savedInputs.note !== null && savedInputs.note !== undefined) noteInput.value = savedInputs.note;
+            if (borrowCheck && savedInputs.borrow) borrowCheck.checked = true;
             if (amtInput) amtInput.addEventListener('input', evaluateForm);
             if (borrowCheck) borrowCheck.addEventListener('change', evaluateForm);
             document.getElementById('txForm')?.addEventListener('submit', handleTxSubmit);
             evaluateForm();
+          } else {
+            const calcInput = document.getElementById('kidCalcInput');
+            if (calcInput && savedInputs.kidCalc !== null && savedInputs.kidCalc !== undefined) calcInput.value = savedInputs.kidCalc;
+            if (calcInput) calcInput.addEventListener('input', evaluateKidCalc);
+            evaluateKidCalc();
           }
+        }
+
+        const detailsEl = document.getElementById('summaryDetails');
+        if (detailsEl) {
+          detailsEl.addEventListener('toggle', () => {
+            summaryOpen = detailsEl.open;
+            const hint = detailsEl.querySelector('summary span:last-child');
+            if (hint) hint.textContent = `Tap to ${summaryOpen ? 'collapse ▴' : 'expand ▾'}`;
+          });
         }
 
         if (savedInputs.activeId) {
@@ -1251,13 +1679,26 @@
         if (!session || session.role !== 'adult') return;
         const amtEl = document.getElementById('amtInput');
         const noteEl = document.getElementById('noteInput');
-        const amt = fromCents(toCents(amtEl.value));
-        const note = noteEl.value.trim();
-        if (amt <= 0) return;
+        const borrowCheck = document.getElementById('borrowCheck');
+        const amtCents = toCents(amtEl.value);
+        if (amtCents <= 0) return;
 
         const kKey = uiState.activeTab;
         const st = calcStats(kKey);
-        const borrowed = uiState.entryMode === 'spend' && toCents(amt) > toCents(st.availableToday);
+        if (uiState.entryMode === 'spend') {
+          if (amtCents > toCents(st.totalRemaining)) {
+            toast(`Exceeds remaining trip budget (${fmt(st.totalRemaining)})`);
+            return;
+          }
+          if (amtCents > toCents(st.availableToday) && (!borrowCheck || !borrowCheck.checked)) {
+            toast('Check adult approval to borrow from future days');
+            return;
+          }
+        }
+
+        const amt = fromCents(amtCents);
+        const note = noteEl.value.trim();
+        const borrowed = uiState.entryMode === 'spend' && amtCents > toCents(st.availableToday);
         const now = new Date();
         const tx = {
           id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
@@ -1272,7 +1713,6 @@
 
         amtEl.value = '';
         noteEl.value = '';
-        const borrowCheck = document.getElementById('borrowCheck');
         if (borrowCheck) borrowCheck.checked = false;
 
         await enqueueMutation({ type: 'ADD_TX', kidKey: kKey, tx });
@@ -1284,31 +1724,45 @@
         if (!session || session.role !== 'adult') return;
         const amtEl = document.getElementById('splitAmtInput');
         const noteEl = document.getElementById('splitNoteInput');
+        const borrowCheck = document.getElementById('splitBorrowCheck');
         const totalCents = toCents(amtEl.value);
-        if (totalCents <= 0) return;
+        const check = checkSplitValidation(totalCents);
 
-        const half1 = fromCents(Math.ceil(totalCents / 2));
-        const half2 = fromCents(totalCents - Math.ceil(totalCents / 2));
-        const note = (noteEl.value.trim() || 'Shared purchase') + ' (Split)';
+        if (check.status === 'empty') return;
+        if (check.status === 'exceeds') {
+          toast(check.message);
+          return;
+        }
+        if (check.status === 'borrow' && (!borrowCheck || !borrowCheck.checked)) {
+          toast('Check adult approval to borrow from future days');
+          return;
+        }
+
+        const [share1Cents, share2Cents] = check.shares;
+        const note = noteEl.value.trim() || 'Shared purchase';
         const now = new Date();
         const timeLabel = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
         const ts = Date.now();
+        const splitGroupId = 'sp_' + ts + '_' + Math.random().toString(36).slice(2, 6);
 
         const st1 = calcStats('kid1');
         const st2 = calcStats('kid2');
         const tx1 = {
-          id: 'tx_' + ts + '_s1', type: 'spend', amount: half1, note,
+          id: 'tx_' + ts + '_s1', type: 'spend', amount: fromCents(share1Cents), note,
           day: session.tracker.currentDay, timeLabel, createdAt: ts,
-          borrowed: toCents(half1) > toCents(st1.availableToday)
+          borrowed: share1Cents > toCents(st1.availableToday),
+          splitGroupId
         };
         const tx2 = {
-          id: 'tx_' + ts + '_s2', type: 'spend', amount: half2, note,
+          id: 'tx_' + ts + '_s2', type: 'spend', amount: fromCents(share2Cents), note,
           day: session.tracker.currentDay, timeLabel, createdAt: ts + 1,
-          borrowed: toCents(half2) > toCents(st2.availableToday)
+          borrowed: share2Cents > toCents(st2.availableToday),
+          splitGroupId
         };
 
         amtEl.value = '';
         noteEl.value = '';
+        if (borrowCheck) borrowCheck.checked = false;
         await enqueueMutation({ type: 'ADD_SPLIT_TX', tx1, tx2 });
         toast('Split purchase logged!');
       }
@@ -1353,13 +1807,14 @@
         if (!session || session.role !== 'adult') return;
         const totalDays = Math.max(1, Number(document.getElementById('setDays').value) || 6);
         const currentDay = Math.min(totalDays, Math.max(1, Number(document.getElementById('setCurrDay').value) || 1));
+        const dailyAllowance = parseNonNegNumber(document.getElementById('setDaily').value, session.tracker.dailyAllowance);
         const tripStartDate = document.getElementById('setStartDate').value || '';
         const dayOverrideDate = currentDay !== session.tracker.currentDay ? todayLocalStr() : session.tracker.dayOverrideDate;
 
         const settings = {
           kid1Name: document.getElementById('setKid1').value.trim() || 'Sophia',
           kid2Name: document.getElementById('setKid2').value.trim() || 'Carter',
-          dailyAllowance: Math.max(1, Number(document.getElementById('setDaily').value) || 25),
+          dailyAllowance,
           totalDays,
           currentDay,
           tripStartDate,
@@ -1374,14 +1829,45 @@
             toast('Passwords must be at least 4 characters');
             return;
           }
-          newAuth = { ...session.auth };
+          if (newAdult && newKid && newAdult === newKid) {
+            toast('Adult and Kid passwords must be different');
+            return;
+          }
+
+          const curAdultSalt = session.auth.adultSalt || session.auth.salt;
+          const curAdultKdf = session.auth.adultKdf || 'sha256';
+          const curKidSalt = session.auth.kidSalt || session.auth.salt;
+          const curKidKdf = session.auth.kidKdf || 'sha256';
+
+          if (newAdult && !newKid && session.auth.kidHash) {
+            if ((await deriveHash(curKidSalt, newAdult, curKidKdf)) === session.auth.kidHash) {
+              toast('Adult password cannot match Kid password');
+              return;
+            }
+          }
+          if (newKid && !newAdult && session.auth.adultHash) {
+            if ((await deriveHash(curAdultSalt, newKid, curAdultKdf)) === session.auth.adultHash) {
+              toast('Kid password cannot match Adult password');
+              return;
+            }
+          }
+
+          newAuth = {
+            ...session.auth,
+            adultSalt: curAdultSalt,
+            adultKdf: curAdultKdf,
+            kidSalt: curKidSalt,
+            kidKdf: curKidKdf
+          };
           if (newAdult) {
             newAuth.adultSalt = randomSalt();
-            newAuth.adultHash = await hashSecret(newAuth.adultSalt, newAdult);
+            newAuth.adultKdf = 'pbkdf2';
+            newAuth.adultHash = await deriveHash(newAuth.adultSalt, newAdult, 'pbkdf2');
           }
           if (newKid) {
             newAuth.kidSalt = randomSalt();
-            newAuth.kidHash = await hashSecret(newAuth.kidSalt, newKid);
+            newAuth.kidKdf = 'pbkdf2';
+            newAuth.kidHash = await deriveHash(newAuth.kidSalt, newKid, 'pbkdf2');
           }
         }
 
@@ -1395,6 +1881,10 @@
         if (!session || session.role !== 'adult') return;
         const kidKey = document.getElementById('editTxKid').value;
         const txId = document.getElementById('editTxId').value;
+        const partnerKidKey = document.getElementById('editPartnerKid').value;
+        const partnerTxId = document.getElementById('editPartnerId').value;
+        const syncPartner = partnerKidKey && partnerTxId && document.getElementById('editSplitSync').checked;
+
         const updates = {
           type: document.getElementById('editTxType').value,
           day: Math.max(1, Number(document.getElementById('editTxDay').value) || 1),
@@ -1402,9 +1892,18 @@
           note: document.getElementById('editTxNote').value.trim()
         };
         if (updates.amount <= 0) return;
+
         document.getElementById('editTxModal').classList.add('hidden');
-        await enqueueMutation({ type: 'EDIT_TX', kidKey, txId, updates });
-        toast('Entry updated');
+        await enqueueMutation({
+          type: 'EDIT_TX',
+          kidKey,
+          txId,
+          updates,
+          partnerKidKey: syncPartner ? partnerKidKey : null,
+          partnerTxId: syncPartner ? partnerTxId : null,
+          partnerUpdates: syncPartner ? { ...updates } : null
+        });
+        toast(syncPartner ? 'Both split entries updated' : 'Entry updated');
       });
 
       const fileInput = document.getElementById('jsonFileInput');
@@ -1422,6 +1921,16 @@
         const btn = e.target.closest('[data-action]');
         if (!btn) return;
         const action = btn.dataset.action;
+
+        if (action === 'toggle-pass') {
+          const target = document.getElementById(btn.dataset.target);
+          if (target) {
+            const show = target.type === 'password';
+            target.type = show ? 'text' : 'password';
+            btn.textContent = show ? 'Hide' : 'Show';
+          }
+          return;
+        }
 
         if (action === 'gate-tab') {
           gateMode = btn.dataset.mode;
@@ -1450,7 +1959,7 @@
         if (action === 'tab') {
           uiState.activeTab = btn.dataset.tab;
           saveUiState();
-          render();
+          render(true);
           return;
         }
 
@@ -1459,7 +1968,7 @@
         if (action === 'mode') {
           uiState.entryMode = btn.dataset.mode;
           saveUiState();
-          render();
+          render(true);
         } else if (action === 'day-dec' || action === 'day-inc') {
           const delta = action === 'day-inc' ? 1 : -1;
           const nextDay = Math.min(session.tracker.totalDays, Math.max(1, session.tracker.currentDay + delta));
@@ -1470,22 +1979,65 @@
           const txId = btn.dataset.id;
           const removed = session.tracker.kids[kKey].transactions.find(t => t.id === txId);
           if (!removed) return;
-          await enqueueMutation({ type: 'DELETE_TX', kidKey: kKey, txId });
+
+          const partner = findSplitPartner(kKey, removed);
+          if (partner) {
+            pendingSplitDelete = { primary: { kidKey: kKey, tx: removed }, partner };
+            const kName = session.tracker.kids[kKey].name;
+            const pName = session.tracker.kids[partner.kidKey].name;
+            document.getElementById('splitDelMsg').textContent =
+              `"${removed.note || 'Shared purchase'}" is linked to ${pName}'s half (${fmt(partner.tx.amount)}). Do you want to delete both halves?`;
+            document.getElementById('splitDelSingleBtn').textContent = `Delete ${kName}'s Half Only`;
+            document.getElementById('splitDelModal').classList.remove('hidden');
+            return;
+          }
+
+          await enqueueMutation({ type: 'DELETE_TX', targets: [{ kidKey: kKey, txId }] });
           toast('Entry deleted', async () => {
-            await enqueueMutation({ type: 'RESTORE_TX', kidKey: kKey, tx: removed });
+            await enqueueMutation({ type: 'RESTORE_TX', items: [{ kidKey: kKey, tx: removed }] });
             toast('Entry restored');
+          });
+        } else if (action === 'close-split-del') {
+          pendingSplitDelete = null;
+          document.getElementById('splitDelModal').classList.add('hidden');
+        } else if (action === 'confirm-del-split' && pendingSplitDelete) {
+          const scope = btn.dataset.scope;
+          const { primary, partner } = pendingSplitDelete;
+          pendingSplitDelete = null;
+          document.getElementById('splitDelModal').classList.add('hidden');
+
+          const items = scope === 'both' ? [primary, partner] : [primary];
+          const targets = items.map(i => ({ kidKey: i.kidKey, txId: i.tx.id }));
+          await enqueueMutation({ type: 'DELETE_TX', targets });
+          toast(scope === 'both' ? 'Both split halves deleted' : 'Entry deleted', async () => {
+            await enqueueMutation({ type: 'RESTORE_TX', items });
+            toast(scope === 'both' ? 'Split purchase restored' : 'Entry restored');
           });
         } else if (action === 'edit-tx') {
           const kKey = btn.dataset.kid;
           const txId = btn.dataset.id;
           const tx = session.tracker.kids[kKey].transactions.find(t => t.id === txId);
           if (!tx) return;
+          const partner = findSplitPartner(kKey, tx);
+
           document.getElementById('editTxKid').value = kKey;
           document.getElementById('editTxId').value = txId;
+          document.getElementById('editPartnerKid').value = partner ? partner.kidKey : '';
+          document.getElementById('editPartnerId').value = partner ? partner.tx.id : '';
           document.getElementById('editTxType').value = tx.type || 'spend';
           document.getElementById('editTxDay').value = tx.day || session.tracker.currentDay;
           document.getElementById('editTxAmt').value = Number(tx.amount || 0).toFixed(2);
           document.getElementById('editTxNote').value = tx.note || '';
+
+          const splitWrap = document.getElementById('editSplitWrap');
+          if (partner) {
+            document.getElementById('editSplitLabel').textContent =
+              `Also apply to ${session.tracker.kids[partner.kidKey].name}'s paired half`;
+            document.getElementById('editSplitSync').checked = true;
+            splitWrap.classList.remove('hidden');
+          } else {
+            splitWrap.classList.add('hidden');
+          }
           document.getElementById('editTxModal').classList.remove('hidden');
         } else if (action === 'close-edit-tx') {
           document.getElementById('editTxModal').classList.add('hidden');
@@ -1526,7 +2078,22 @@
         }
       });
 
-      // Boot: load UI state, check URL ?room= param, restore localStorage (or legacy sessionStorage)
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && session) {
+          const autoChanged = applyAutoDayIfNeeded(session.tracker);
+          if (autoChanged) persistAutoDayIfAdult(true);
+          flushQueue();
+          pullTrackerFromCloud(false);
+          startRealtimeSync();
+        }
+      });
+
+      // Register Service Worker for offline PWA cold starts
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
+
+      // Boot: load UI state, check ?room= param, restore localStorage (or migrate legacy sessionStorage)
       loadUiState();
       const params = new URLSearchParams(location.search);
       const urlRoom = normalizeRoomId(params.get('room'));
@@ -1538,11 +2105,12 @@
           const parsed = JSON.parse(raw);
           if (parsed && parsed.roomId && parsed.role && parsed.auth && parsed.tracker) {
             const tracker = normalizeTracker(parsed.tracker);
-            applyAutoDayIfNeeded(tracker);
+            const autoChanged = applyAutoDayIfNeeded(tracker);
             session = { roomId: parsed.roomId, role: parsed.role, auth: parsed.auth, tracker };
             knownBonusIds = snapshotBonusIds(tracker);
             saveSession();
             enterUnlockedApp();
+            if (autoChanged) persistAutoDayIfAdult(true);
             pullTrackerFromCloud(false);
           }
         }
