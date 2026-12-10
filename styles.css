@@ -169,6 +169,21 @@ input[type="number"], input[type="text"], input[type="password"], input[type="da
   background: var(--card); border: 1px solid var(--border); border-radius: 16px;
   width: 100%; max-width: 460px; padding: 16px; max-height: 92vh; overflow-y: auto;
 }
+.modal-sheet {
+  display: flex; flex-direction: column; padding: 0; overflow: hidden;
+}
+.modal-header {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 16px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+.modal-body {
+  padding: 14px 16px; overflow-y: auto; flex: 1; min-height: 0;
+  -webkit-overflow-scrolling: touch;
+}
+.modal-footer {
+  padding: 10px 16px; border-top: 1px solid var(--border); background: var(--card);
+  flex-shrink: 0;
+}
 .section-label {
   font-size: 0.74rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em;
   color: var(--accent); margin: 12px 0 8px; padding-top: 10px; border-top: 1px solid var(--border);
