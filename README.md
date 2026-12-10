@@ -10,13 +10,28 @@ A lightweight, zero-build, mobile-first Progressive Web App (PWA) for tracking k
 
 ### 🔐 Role Auth, Anonymous Sessions & App Check
 * **Adult & Kid Roles:** Separate PBKDF2 (`100,000` iterations, legacy SHA-256 fallback) passwords paired with **Firebase Anonymous Auth** and room-scoped `adultUids` server-side enforcement. Locking out or switching to Kid View immediately revokes that device's server-side Adult write access; rotating the Adult password revokes other devices until re-verified.
-* **App Check (reCAPTCHA v3):** Initializes `ReCaptchaV3Provider` before RTDB/Auth calls and includes an in-app **Verify App Check Token** diagnostic inside **⚙️ Room**.
+* **App Check (Fraud Defense / reCAPTCHA Enterprise):** Initializes `ReCaptchaEnterpriseProvider` before RTDB/Auth calls and includes an in-app **Verify App Check** diagnostic inside **⚙️ Room → Advanced & Diagnostics**.
 * **Kid View & Borrow Requests:** Read-only wallet view, *"Can I Afford It?"* calculator, animated `⭐ Bonus` celebrations, and a one-tap **🙋 Ask Parent to Borrow Ahead** alert button.
 
-### ⚡ Real-Time Sync, Alerts & Cloud Snapshots
+### ⚡ Real-Time Sync, In-App Controls & Cloud Snapshots
 * **Firebase v11 Modular SDK:** Live `onValue` sync, atomic `runTransaction` merges, offline `localStorage` mutation queue, and `sw.js` network-first PWA caching.
-* **Notifications & Optional FCM Push:** Live device alerts for Kid bonuses and Adult borrow requests, plus optional Firebase Cloud Messaging (FCM) Web Push registration via your room's VAPID key.
+* **100% In-App Room Controls:** Customize trip icon, preset or custom hex accent color, live room announcement banner (dismissible on all devices), and per-room feature toggles right inside **⚙️ Room**.
+* **Per-Kid & Parent Notifications + FCM Push:** Tap **🔔** to enable alerts — kids pick their own name to receive only their own purchases, bonuses, gifts, and room banners, while parents receive all alerts (plus optional background FCM Web Push when the app is closed).
 * **Cloud Snapshots & JSON Backup:** Automatic daily checkpoints and pre-import/pre-settings safety snapshots stored in RTDB (retains last 10) with one-tap restore, alongside manual JSON export/import.
+
+---
+
+## 🚀 Fork & Self-Host Quick Start
+
+Anyone can fork this public repository and run their own free instance on GitHub Pages + Firebase:
+
+1. **Fork this repo** and enable **GitHub Pages** (**Settings → Pages → Deploy from branch `main` / root**).
+2. **Create a Firebase project** at [console.firebase.google.com](https://console.firebase.google.com/), add a **Web App**, and create a **Realtime Database**.
+3. **Update the 3 public config values at the top of `app.js`:**
+   * `firebaseConfig` — paste your own Web App config from **Firebase Console → Project Settings → General**.
+   * `RECAPTCHA_SITE_KEY` — create a web site key in **Google Cloud Fraud Defense (reCAPTCHA Enterprise)** for your `*.github.io` domain and register it under **Firebase Console → App Check**.
+   * `DEFAULT_FCM_VAPID_KEY` *(optional, for closed-app push notifications)* — generate a Web Push certificate key pair under **Firebase Console → Project Settings → Cloud Messaging → Web configuration** and paste the public key string (or leave blank `''` to use in-app live alerts only).
+4. **Complete the Firebase Console Setup Checklist below**, then push to `main`!
 
 ---
 
@@ -157,55 +172,40 @@ A lightweight, zero-build, mobile-first Progressive Web App (PWA) for tracking k
 }
 ```
 
-3. **Verify & Enforce App Check (Fraud Defense):**
-   * Open the live app on `coreylanier.github.io/vacation-allowance`, open **⚙️ Room → 🛡️ Verify App Check**, and confirm it shows **Verified ✓**.
-   * In **Firebase Console → App Check → APIs → Realtime Database**, verify that **Verified requests** appear, then click **Enforce**.
+3. **Verify & Enforce App Check (Fraud Defense / reCAPTCHA Enterprise):**
+   * Enable the **reCAPTCHA Enterprise API** in your Google Cloud project, create a web key allowing your GitHub Pages domain (e.g. `yourusername.github.io`), and register it under **Firebase Console → App Check → Apps → reCAPTCHA Enterprise (Fraud Defense)**.
+   * Open your live app, open **⚙️ Room → 🛠️ Advanced & Diagnostics → 🛡️ Verify App Check**, and confirm it shows **Verified ✓**.
+   * In **Firebase Console → App Check → APIs → Realtime Database**, confirm **Verified requests** appear, then click **Enforce**.
 
 ---
 
-## 🎛️ Firebase Remote Config (Free on Spark — Live Tweaks Without Pushing Code)
+## 🎛️ Firebase Remote Config (Optional — Free on Spark)
 
-Open **Firebase Console → Remote Config** and add any of these parameters, then click **Publish changes**:
+Parents can already change room colors, announcement banners, and feature toggles right inside **⚙️ Room**. If you also want global overrides across all rooms from **Firebase Console → Remote Config**, add any of these parameters and click **Publish changes**:
 
 | Parameter Key | Type | Example Value | What It Does |
 | :--- | :--- | :--- | :--- |
-| `banner_text` | String | `Welcome to EPCOT!` | Shows a dismissible announcement banner at the top of the app |
-| `banner_icon` | String | `🌍` | Emoji prefix shown on the live banner |
-| `banner_style` | String | `accent`, `green`, `amber`, or `purple` | Banner highlight color |
-| `accent_override` | String | `purple` or `#ec4899` | Live park-day theme override (preset name or `#rrggbb` hex; leave blank to use each room's setting) |
-| `enable_kid_calculator` | Boolean | `true` / `false` | Show or hide the Kid *"Can I Afford It?"* calculator |
-| `enable_borrow_requests` | Boolean | `true` / `false` | Show or hide the Kid *"Ask Parent to Borrow Ahead"* button |
-| `enable_split_purchases` | Boolean | `true` / `false` | Show or hide the Adult *"Split Shared Purchase"* card |
-| `enable_cloud_snapshots` | Boolean | `true` / `false` | Show or hide the Cloud Snapshots backup section |
-| `use_server_auth_function` | Boolean | `false` / `true` | Turn `true` after deploying Cloud Functions to verify passwords strictly on the server |
+| `banner_text` | String | `Welcome to EPCOT!` | Global fallback announcement banner when a room has no custom banner |
+| `banner_icon` | String | `🌍` | Emoji prefix shown on the global banner |
+| `banner_style` | String | `accent`, `green`, `amber`, or `purple` | Global banner highlight color |
+| `accent_override` | String | `purple` or `#ec4899` | Global theme override (preset name or `#rrggbb` hex; leave blank to use each room's setting) |
+| `enable_kid_calculator` | Boolean | `true` / `false` | Global toggle for the Kid *"Can I Afford It?"* calculator |
+| `enable_borrow_requests` | Boolean | `true` / `false` | Global toggle for the Kid *"Ask Parent to Borrow Ahead"* button |
+| `enable_split_purchases` | Boolean | `true` / `false` | Global toggle for the Adult *"Split Shared Purchase"* card |
+| `enable_cloud_snapshots` | Boolean | `true` / `false` | Global toggle for Cloud Snapshots backup & restore |
+| `use_server_auth_function` | Boolean | `false` / `true` | Turn `true` if you deploy server-side password verification Cloud Functions |
 
-Changes appear automatically within 1 minute (or immediately via **⚙️ Room → 🔄 Refresh Config**).
-
----
-
-## 🔔 Firebase Cloud Messaging / FCM Web Push (Free on Spark, Auto-Triggers on Blaze)
-
-1. In **Firebase Console → Project Settings → Cloud Messaging → Web Push certificates**, generate a key pair and copy the public key string.
-2. Open **⚙️ Room → Notifications & FCM Push**, paste the key into **FCM Web Push VAPID Key**, tap **Save & Sync**, and tap **🔔 Enable Notifications on This Device**.
-3. **Test on Spark:** Tap **📋 Copy Device Push Token**, open **Firebase Console → Messaging → New campaign → Send test message**, paste your token, and send a real background push notification to your phone!
+Changes appear automatically within 1 minute (or immediately via **⚙️ Room → 🛠️ Advanced & Diagnostics → 🔄 Refresh Config**).
 
 ---
 
-## ⚡ Cloud Functions Backend (`functions/index.js` — Optional Blaze Plan)
+## 🔔 Firebase Cloud Messaging / FCM Web Push (Optional)
 
-The `/functions` directory includes 5 Firebase Cloud Functions v2 triggers (2M free invocations/month on Blaze):
-1. **`onBonusLoggedPush`** — Automatically sends an FCM push notification to Kid devices the instant an Adult logs a `⭐ Bonus` or `🎁 Gift`.
-2. **`onBorrowRequestPush`** — Automatically sends an FCM push notification to Adult devices when a Kid taps **🙋 Ask Parent to Borrow Ahead**.
-3. **`advanceTripDaysMidnightET`** — Scheduled cron (`0 0 * * *`, `America/New_York`) that advances `currentDay` automatically at 12:00 AM Eastern Time for all rooms with a `tripStartDate`.
-4. **`verifyRoomPassword`** & **`updateRoomPasswords`** — Server-side PBKDF2/SHA-256 verification (with timing-safe comparison & brute-force rate limiting) so password hashes never need to leave Firebase.
+In-app live notifications work automatically on Firebase's free **Spark** plan whenever the app is open. To also deliver background push notifications when the app is closed:
 
-**Deploy from your computer or Cloud Shell:**
-```bash
-npm install -g firebase-tools
-firebase login
-firebase use vacation-allowance
-cd functions && npm install && cd ..
-firebase deploy --only functions
-```
-After deploying, set `use_server_auth_function = true` in **Firebase Remote Config** to route logins through `verifyRoomPassword` automatically.
+1. In **Firebase Console → Project Settings → Cloud Messaging → Web Push certificates**, generate a key pair and paste the public key into `DEFAULT_FCM_VAPID_KEY` at the top of `app.js`.
+2. Open your live app, tap **🔔**, and enable notifications — it should display **`FCM Push active`** and save your device's token under `rooms/<roomId>/fcmTokens/<uid>`.
+3. **Test on Spark:** Expand **⚙️ Room → 🛠️ Advanced & Diagnostics → 📋 Copy Device Push Token**, open **Firebase Console → Messaging → New campaign → Send test message**, paste your token, and send a test push.
+4. **Automatic triggers (Blaze plan, 2M free invocations/month):** Deploy Firebase Cloud Functions (Node.js 22) watching `/rooms/{roomId}/tracker/kids/{kidId}/transactions`, `/rooms/{roomId}/tracker/bannerText`, and `/rooms/{roomId}/alerts/{alertId}` to send targeted FCM pushes to matching Kid and Adult tokens automatically, plus an optional midnight Eastern Time scheduled rollover (`advanceTripDaysMidnightET`).
+
 
