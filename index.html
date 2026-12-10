@@ -13,7 +13,7 @@
   <meta name="description" content="Real-time vacation allowance tracker for kids and parents." />
   <meta property="og:title" content="Vacation Allowance Tracker" />
   <meta property="og:description" content="Real-time vacation allowance tracker for kids and parents." />
-  <link rel="stylesheet" href="./styles.css?v=16" />
+  <link rel="stylesheet" href="./styles.css?v=17" />
 </head>
 <body>
   <div id="appShell" class="hidden">
@@ -310,6 +310,7 @@
           <div class="section-label" style="margin-top:0; border-top:none; padding-top:0;">Cloud Snapshots &amp; Backup</div>
           <div style="font-size:0.75rem; color:var(--muted); margin-bottom:8px;">Automatic snapshots are saved daily and before risky edits or imports (keeps last 10).</div>
           <button type="button" class="secondary-btn" data-action="save-snapshot" style="margin-bottom:8px;">📸 Save Cloud Snapshot Now</button>
+          <div id="snapshotStatus" class="err-text hidden"></div>
           <div id="snapshotList" class="snapshot-list"></div>
         </div>
 
@@ -420,6 +421,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script type="module" src="./app.js?v=16"></script>
+  <script type="module" src="./app.js?v=17"></script>
 </body>
 </html>

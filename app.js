@@ -1269,9 +1269,10 @@ async function registerFcmIfConfigured(showFeedback = false) {
       fcmMessaging = mod.getMessaging(firebaseApp);
       mod.onMessage(fcmMessaging, (payload) => {
         const n = payload?.notification || payload?.data || {};
+        const tag = payload?.data?.tag || 'fcm-fg';
         if (n.title || n.body) {
           toast(`${n.title || 'Alert'}${n.body ? ': ' + n.body : ''}`);
-          showLocalNotification(n.title || 'Vacation Allowance', n.body || '', 'fcm-fg');
+          showLocalNotification(n.title || 'Vacation Allowance', n.body || '', tag);
         }
       });
     }
@@ -1304,6 +1305,10 @@ async function toggleDeviceNotifications(fromSettings = false) {
   }
   if (Notification.permission === 'granted' && notifsEnabled) {
     saveNotifPref(false);
+    fcmRegisteredToken = '';
+    if (session && firebaseAuth.currentUser) {
+      remove(ref(db, `rooms/${session.roomId}/fcmTokens/${firebaseAuth.currentUser.uid}`)).catch(() => {});
+    }
     updateNotifUi();
     toast('Notifications muted on this device');
     return;
@@ -1416,22 +1421,46 @@ function buildSnapshotSummary(tracker) {
 
 async function saveCloudSnapshot(label, trigger = 'manual', silent = false) {
   if (!session || session.role !== 'adult') return false;
-  await ensureFirebaseAuth();
-  const snapId = 'snap_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
-  const snapshotObj = {
-    id: snapId,
-    createdAt: Date.now(),
-    label: String(label || 'Manual Snapshot').slice(0, 120),
-    trigger: String(trigger || 'manual').slice(0, 40),
-    summary: buildSnapshotSummary(session.tracker),
-    tracker: JSON.parse(JSON.stringify(session.tracker))
-  };
+  const btn = !silent ? document.querySelector('[data-action="save-snapshot"]') : null;
+  const statusEl = document.getElementById('snapshotStatus');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ Saving Snapshot...';
+  }
+  if (!silent && statusEl) {
+    statusEl.textContent = '';
+    statusEl.classList.add('hidden');
+  }
   try {
-    await withTimeout(
-      set(ref(db, `rooms/${session.roomId}/snapshots/${snapId}`), snapshotObj),
-      RTDB_TIMEOUT_MS,
-      'Saving cloud snapshot'
-    );
+    await ensureFirebaseAuth();
+    if (session.auth && session.auth.adultHash) {
+      await syncAdultUidAccess(session.roomId, session.auth.adultHash);
+    }
+    const cleanTracker = normalizeTracker(JSON.parse(JSON.stringify(session.tracker)));
+    const snapId = 'snap_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+    const snapshotObj = {
+      id: snapId,
+      createdAt: Date.now(),
+      label: String(label || 'Manual Snapshot').slice(0, 120),
+      trigger: String(trigger || 'manual').slice(0, 40),
+      summary: buildSnapshotSummary(cleanTracker).slice(0, 160),
+      tracker: cleanTracker
+    };
+    const snapRef = ref(db, `rooms/${session.roomId}/snapshots/${snapId}`);
+    try {
+      await withTimeout(set(snapRef, snapshotObj), RTDB_TIMEOUT_MS, 'Saving cloud snapshot');
+    } catch (firstErr) {
+      if (
+        /permission_denied|permission-denied/i.test(`${firstErr?.code || ''} ${firstErr?.message || ''}`) &&
+        session.auth &&
+        session.auth.adultHash
+      ) {
+        await syncAdultUidAccess(session.roomId, session.auth.adultHash);
+        await withTimeout(set(snapRef, snapshotObj), RTDB_TIMEOUT_MS, 'Saving cloud snapshot');
+      } else {
+        throw firstErr;
+      }
+    }
     latestRoomSnapshots[snapId] = snapshotObj;
 
     // Prune oldest snapshots beyond MAX_SNAPSHOTS
@@ -1452,8 +1481,20 @@ async function saveCloudSnapshot(label, trigger = 'manual', silent = false) {
     return true;
   } catch (err) {
     console.warn('[Snapshot] Failed to save snapshot:', err);
-    if (!silent) toast('Snapshot error: ' + formatFirebaseError(err));
+    const detail = formatFirebaseError(err);
+    if (!silent) {
+      if (statusEl) {
+        statusEl.textContent = 'Snapshot failed: ' + detail;
+        statusEl.classList.remove('hidden');
+      }
+      toast('Snapshot error: ' + detail);
+    }
     return false;
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '📸 Save Cloud Snapshot Now';
+    }
   }
 }
 
