@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Vacation Allowance" />
@@ -13,7 +14,7 @@
   <meta name="description" content="Real-time vacation allowance tracker for kids and parents." />
   <meta property="og:title" content="Vacation Allowance Tracker" />
   <meta property="og:description" content="Real-time vacation allowance tracker for kids and parents." />
-  <link rel="stylesheet" href="./styles.css?v=18" />
+  <link rel="stylesheet" href="./styles.css?v=19" />
 </head>
 <body>
   <div id="appShell" class="hidden">
@@ -30,6 +31,20 @@
       </div>
     </div>
 
+    <div id="offlineBanner" class="offline-banner hidden">
+      <span class="offline-dot"></span>
+      <span id="offlineBannerText">Offline Mode — changes will sync automatically when signal returns.</span>
+    </div>
+    <div id="pwaInstallBanner" class="install-banner hidden">
+      <div class="install-banner-copy">
+        <strong id="pwaInstallTitle">Install for Offline Travel</strong>
+        <span id="pwaInstallSub">Keep balances working on flights &amp; cruise Wi-Fi, plus enable alerts.</span>
+      </div>
+      <div class="install-banner-actions">
+        <button type="button" class="install-action-btn" data-action="pwa-install" id="pwaInstallBtn">Install</button>
+        <button type="button" class="remote-banner-close" data-action="dismiss-pwa-install" aria-label="Dismiss install prompt">✕</button>
+      </div>
+    </div>
     <div id="remoteBanner"></div>
     <div id="alertsBanner"></div>
 
@@ -151,9 +166,17 @@
               <input type="date" id="createStartDate" />
             </div>
           </div>
+          <div class="field">
+            <label for="createTimeZone">Trip Time Zone (controls midnight day rollover)</label>
+            <select id="createTimeZone"></select>
+          </div>
           <label class="checkbox-row">
             <input type="checkbox" id="createAllowBorrow" checked />
             <span>Allow borrowing ahead from future days (with adult approval)</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="createAllowNegative" checked />
+            <span>Allow balance to go negative (with adult approval)</span>
           </label>
 
           <div class="section-label">Kids (1–6)</div>
@@ -267,9 +290,17 @@
           <div class="field"><label>Current Day</label><input type="number" id="setCurrDay" step="1" min="1" /></div>
           <div class="field"><label>Start Date</label><input type="date" id="setStartDate" /></div>
         </div>
+        <div class="field">
+          <label for="setTimeZone">Trip Time Zone (controls midnight day rollover)</label>
+          <select id="setTimeZone"></select>
+        </div>
         <label class="checkbox-row">
           <input type="checkbox" id="setAllowBorrow" />
           <span>Allow borrowing ahead from future days</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="setAllowNegative" checked />
+          <span>Allow balance to go negative (spend over trip total with adult approval)</span>
         </label>
 
         <div class="section-label">Kids &amp; Custom Daily Rates</div>
@@ -300,9 +331,10 @@
       <button type="button" class="secondary-btn" data-action="copy-invite" style="margin-top:10px;">🔗 Copy Room Invite Link</button>
 
       <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
-        <div class="section-label" style="margin-top:0; border-top:none; padding-top:0;">Device Notifications</div>
+        <div class="section-label" style="margin-top:0; border-top:none; padding-top:0;">Device Notifications &amp; Offline App</div>
         <div id="notifStatusText" style="font-size:0.78rem; color:var(--muted); margin-bottom:8px;">Receive alerts when ⭐ Bonuses are awarded or Kids ask to borrow ahead.</div>
         <button type="button" class="secondary-btn" data-action="enable-notifs" id="settingsNotifBtn">🔔 Enable Notifications on This Device</button>
+        <button type="button" class="secondary-btn hidden" data-action="pwa-install" id="settingsInstallBtn">📲 Install App to Home Screen</button>
       </div>
 
       <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
@@ -424,8 +456,27 @@
     </div>
   </div>
 
+  <!-- iOS Add to Home Screen Guide Modal -->
+  <div id="iosInstallModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <strong style="font-size:1.05rem;">📲 Install on iPhone / iPad</strong>
+        <button type="button" class="icon-btn" data-action="close-ios-install">✕</button>
+      </div>
+      <p style="font-size:0.84rem; color:var(--muted); margin:0 0 12px; line-height:1.45;">
+        Installing to your Home Screen prevents Safari from clearing offline trip data and unlocks background notifications:
+      </p>
+      <div class="diag-box" style="margin-bottom:12px; line-height:1.6;">
+        <div><strong>1.</strong> Tap the <strong>Share</strong> button in Safari's toolbar.</div>
+        <div><strong>2.</strong> Scroll down and tap <strong>Add to Home Screen</strong>.</div>
+        <div><strong>3.</strong> Open <strong>Allowance</strong> from your Home Screen icon.</div>
+      </div>
+      <button type="button" class="submit-btn" data-action="close-ios-install">Got It</button>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
 
-  <script type="module" src="./app.js?v=18"></script>
+  <script type="module" src="./app.js?v=19"></script>
 </body>
 </html>

@@ -1,17 +1,40 @@
-const CACHE_NAME = 'vacation-allowance-v18';
-const CORE_ASSETS = ['./', './index.html', './styles.css?v=18', './app.js?v=18', './manifest.json'];
+const CACHE_NAME = 'vacation-allowance-v19';
+const FIREBASE_SDK_CACHE = 'vacation-allowance-firebase-11.6.1';
+const FIREBASE_SDK_PREFIX = 'https://www.gstatic.com/firebasejs/11.6.1/';
+const CORE_ASSETS = ['./', './index.html', './styles.css?v=19', './app.js?v=19', './manifest.json'];
+const FIREBASE_SDK_ASSETS = [
+  `${FIREBASE_SDK_PREFIX}firebase-app.js`,
+  `${FIREBASE_SDK_PREFIX}firebase-app-check.js`,
+  `${FIREBASE_SDK_PREFIX}firebase-auth.js`,
+  `${FIREBASE_SDK_PREFIX}firebase-database.js`,
+  `${FIREBASE_SDK_PREFIX}firebase-remote-config.js`
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS))
+    Promise.all([
+      caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS)),
+      caches.open(FIREBASE_SDK_CACHE).then((cache) =>
+        Promise.allSettled(
+          FIREBASE_SDK_ASSETS.map((url) =>
+            fetch(new Request(url, { mode: 'cors', credentials: 'omit' }))
+              .then((res) => {
+                if (res && res.ok) return cache.put(url, res);
+              })
+              .catch(() => {})
+          )
+        )
+      )
+    ])
   );
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
+  const validCaches = new Set([CACHE_NAME, FIREBASE_SDK_CACHE]);
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => !validCaches.has(k)).map((k) => caches.delete(k)))
     )
   );
   self.clients.claim();
@@ -22,25 +45,53 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Never intercept cross-origin requests (Firebase RTDB, Auth, App Check, Remote Config, Functions, FCM, reCAPTCHA, gstatic)
-  if (url.origin !== self.location.origin) return;
 
-  event.respondWith(
-    fetch(req, { cache: 'no-cache' })
-      .then((res) => {
+  // Cache-first for immutable versioned Firebase v11.6.1 ESM modules so offline cold-start works
+  if (url.href.startsWith(FIREBASE_SDK_PREFIX)) {
+    event.respondWith(
+      caches.open(FIREBASE_SDK_CACHE).then(async (cache) => {
+        const cached = await cache.match(req);
+        if (cached) return cached;
+        const res = await fetch(req);
         if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          cache.put(req, res.clone());
         }
         return res;
       })
-      .catch(() =>
-        caches.match(req).then((hit) => {
-          if (hit) return hit;
-          if (req.mode === 'navigate') return caches.match('./index.html');
-          return Response.error();
+    );
+    return;
+  }
+
+  // Never intercept other cross-origin requests (RTDB, Auth, App Check, Remote Config, Functions, FCM, reCAPTCHA)
+  if (url.origin !== self.location.origin) return;
+
+  // Stale-while-revalidate for same-origin app shell so flaky travel networks boot instantly from cache
+  event.respondWith(
+    caches.open(CACHE_NAME).then(async (cache) => {
+      const cached = await cache.match(req);
+      const networkPromise = fetch(req, { cache: 'no-cache' })
+        .then((res) => {
+          if (res && res.ok) {
+            cache.put(req, res.clone());
+          }
+          return res;
         })
-      )
+        .catch(() => null);
+
+      if (cached) {
+        event.waitUntil(networkPromise);
+        return cached;
+      }
+
+      const fresh = await networkPromise;
+      if (fresh) return fresh;
+
+      if (req.mode === 'navigate') {
+        const shell = await cache.match('./index.html');
+        if (shell) return shell;
+      }
+      return Response.error();
+    })
   );
 });
 

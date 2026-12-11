@@ -1,29 +1,4 @@
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
-import {
-  initializeAppCheck,
-  ReCaptchaEnterpriseProvider,
-  getToken as getAppCheckToken,
-  onTokenChanged as onAppCheckTokenChanged
-} from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app-check.js';
-import {
-  getAuth,
-  signInAnonymously,
-  onAuthStateChanged
-} from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
-import {
-  getDatabase,
-  ref,
-  get,
-  set,
-  remove,
-  onValue,
-  runTransaction
-} from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-database.js';
-import {
-  getRemoteConfig,
-  fetchAndActivate,
-  getValue as getRemoteConfigValue
-} from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-remote-config.js';
+const FIREBASE_SDK_BASE = 'https://www.gstatic.com/firebasejs/11.6.1/';
 
 const firebaseConfig = {
   apiKey: "AIzaSyD1wn5hRSpNDG5WEgl2UWxkIXGGDYJMbaI",
@@ -41,7 +16,12 @@ const RTDB_TIMEOUT_MS = 12000;
 const APP_CHECK_WARM_TIMEOUT_MS = 6000;
 const MAX_SNAPSHOTS = 10;
 
-const firebaseApp = initializeApp(firebaseConfig);
+let fbSdk = null;
+let fbSdkPromise = null;
+let firebaseApp = null;
+let firebaseAuth = null;
+let db = null;
+
 const appCheckState = { status: 'init', error: null, lastVerifiedAt: 0 };
 const firebaseAuthState = { status: 'init', uid: null, error: null };
 const remoteConfigState = { status: 'defaults', error: null, lastFetchedAt: 0 };
@@ -92,15 +72,32 @@ function formatFirebaseError(err, includeAppCheckHint = true) {
 }
 
 function isTerminalFirebaseError(err) {
+  if (navigator.onLine === false) return false;
   const text = `${err?.code || ''} ${err?.message || ''}`.toLowerCase();
+  // App Check, reCAPTCHA, timeouts, captive portals, and network hiccups are retryable — keep queued!
+  if (
+    text.includes('appcheck') ||
+    text.includes('app-check') ||
+    text.includes('recaptcha') ||
+    text.includes('timeout') ||
+    text.includes('offline') ||
+    text.includes('network') ||
+    text.includes('failed to fetch') ||
+    text.includes('load failed') ||
+    text.includes('dynamically imported module')
+  ) {
+    return false;
+  }
+  // If App Check failed to mint (e.g. captive portal / Private Relay), a permission_denied may clear once online
+  if (appCheckState.status === 'error' && (text.includes('permission_denied') || text.includes('permission-denied'))) {
+    return false;
+  }
   return (
     text.includes('permission_denied') ||
     text.includes('permission-denied') ||
-    text.includes('appcheck') ||
-    text.includes('recaptcha') ||
     text.includes('unauthorized') ||
-    text.includes('cors') ||
-    text.includes('auth/')
+    text.includes('auth/operation-not-allowed') ||
+    text.includes('auth/invalid-api-key')
   );
 }
 
@@ -118,8 +115,120 @@ function withTimeout(promise, ms, label) {
   });
 }
 
+async function ensureFirebaseReady() {
+  if (fbSdk && firebaseApp && firebaseAuth && db) return fbSdk;
+  if (!fbSdkPromise) {
+    fbSdkPromise = (async () => {
+      try {
+        const [appMod, appCheckMod, authMod, dbMod, rcMod] = await withTimeout(
+          Promise.all([
+            import(`${FIREBASE_SDK_BASE}firebase-app.js`),
+            import(`${FIREBASE_SDK_BASE}firebase-app-check.js`),
+            import(`${FIREBASE_SDK_BASE}firebase-auth.js`),
+            import(`${FIREBASE_SDK_BASE}firebase-database.js`),
+            import(`${FIREBASE_SDK_BASE}firebase-remote-config.js`)
+          ]),
+          RTDB_TIMEOUT_MS,
+          'Loading Firebase SDK'
+        );
+
+        fbSdk = {
+          initializeApp: appMod.initializeApp,
+          initializeAppCheck: appCheckMod.initializeAppCheck,
+          ReCaptchaEnterpriseProvider: appCheckMod.ReCaptchaEnterpriseProvider,
+          getAppCheckToken: appCheckMod.getToken,
+          onAppCheckTokenChanged: appCheckMod.onTokenChanged,
+          getAuth: authMod.getAuth,
+          signInAnonymously: authMod.signInAnonymously,
+          onAuthStateChanged: authMod.onAuthStateChanged,
+          getDatabase: dbMod.getDatabase,
+          ref: dbMod.ref,
+          get: dbMod.get,
+          set: dbMod.set,
+          update: dbMod.update,
+          remove: dbMod.remove,
+          onValue: dbMod.onValue,
+          runTransaction: dbMod.runTransaction,
+          getRemoteConfig: rcMod.getRemoteConfig,
+          fetchAndActivate: rcMod.fetchAndActivate,
+          getRemoteConfigValue: rcMod.getValue
+        };
+
+        firebaseApp = fbSdk.initializeApp(firebaseConfig);
+
+        try {
+          appCheckInstance = fbSdk.initializeAppCheck(firebaseApp, {
+            provider: new fbSdk.ReCaptchaEnterpriseProvider(RECAPTCHA_SITE_KEY),
+            isTokenAutoRefreshEnabled: true
+          });
+          fbSdk.onAppCheckTokenChanged(
+            appCheckInstance,
+            (tokenResult) => {
+              if (tokenResult && tokenResult.token) {
+                appCheckState.status = 'ok';
+                appCheckState.error = null;
+                appCheckState.lastVerifiedAt = Date.now();
+                renderSecurityDiagnostics();
+              }
+            },
+            (err) => {
+              appCheckState.status = 'error';
+              appCheckState.error = formatFirebaseError(err, false);
+              renderSecurityDiagnostics();
+            }
+          );
+          verifyAppCheckToken(false);
+        } catch (err) {
+          appCheckState.status = 'error';
+          appCheckState.error = formatFirebaseError(err, false);
+          console.warn('[App Check] Initialization failed:', err);
+        }
+
+        firebaseAuth = fbSdk.getAuth(firebaseApp);
+        db = fbSdk.getDatabase(firebaseApp);
+
+        fbSdk.onAuthStateChanged(firebaseAuth, (user) => {
+          if (user) {
+            firebaseAuthState.status = 'ok';
+            firebaseAuthState.uid = user.uid;
+            firebaseAuthState.error = null;
+          } else if (firebaseAuthState.status !== 'error') {
+            firebaseAuthState.status = 'signed-out';
+            firebaseAuthState.uid = null;
+          }
+          renderSecurityDiagnostics();
+        });
+
+        try {
+          remoteConfigInstance = fbSdk.getRemoteConfig(firebaseApp);
+          remoteConfigInstance.defaultConfig = { ...REMOTE_CONFIG_DEFAULTS };
+          remoteConfigInstance.settings.minimumFetchIntervalMillis = 60000;
+          remoteConfigInstance.settings.fetchTimeoutMillis = 8000;
+          readRemoteConfigValues();
+        } catch (err) {
+          console.warn('[Remote Config] Init unavailable:', err);
+        }
+
+        return fbSdk;
+      } catch (err) {
+        fbSdkPromise = null;
+        throw err;
+      }
+    })();
+  }
+  return fbSdkPromise;
+}
+
 async function verifyAppCheckToken(forceRefresh = false) {
-  if (!appCheckInstance) {
+  try {
+    await ensureFirebaseReady();
+  } catch (err) {
+    appCheckState.status = 'error';
+    appCheckState.error = formatFirebaseError(err, false);
+    renderSecurityDiagnostics();
+    return null;
+  }
+  if (!appCheckInstance || !fbSdk) {
     appCheckState.status = 'error';
     appCheckState.error = appCheckState.error || 'App Check not initialized';
     renderSecurityDiagnostics();
@@ -127,7 +236,7 @@ async function verifyAppCheckToken(forceRefresh = false) {
   }
   try {
     const res = await withTimeout(
-      getAppCheckToken(appCheckInstance, forceRefresh),
+      fbSdk.getAppCheckToken(appCheckInstance, forceRefresh),
       APP_CHECK_WARM_TIMEOUT_MS,
       'App Check token'
     );
@@ -145,60 +254,35 @@ async function verifyAppCheckToken(forceRefresh = false) {
   }
 }
 
-try {
-  appCheckInstance = initializeAppCheck(firebaseApp, {
-    provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_SITE_KEY),
-    isTokenAutoRefreshEnabled: true
-  });
-  onAppCheckTokenChanged(
-    appCheckInstance,
-    (tokenResult) => {
-      if (tokenResult && tokenResult.token) {
-        appCheckState.status = 'ok';
-        appCheckState.error = null;
-        appCheckState.lastVerifiedAt = Date.now();
-        renderSecurityDiagnostics();
-      }
-    },
-    (err) => {
-      appCheckState.status = 'error';
-      appCheckState.error = formatFirebaseError(err, false);
-      renderSecurityDiagnostics();
-    }
-  );
-  verifyAppCheckToken(false);
-} catch (err) {
-  appCheckState.status = 'error';
-  appCheckState.error = formatFirebaseError(err, false);
-  console.warn('[App Check] Initialization failed:', err);
-}
-
-const firebaseAuth = getAuth(firebaseApp);
-const db = getDatabase(firebaseApp);
-
 function readRemoteConfigValues() {
-  if (!remoteConfigInstance) return;
+  if (!remoteConfigInstance || !fbSdk) return;
   try {
-    remoteFlags.banner_text = getRemoteConfigValue(remoteConfigInstance, 'banner_text').asString().trim();
-    remoteFlags.banner_icon = getRemoteConfigValue(remoteConfigInstance, 'banner_icon').asString().trim() || '✨';
-    const rawStyle = getRemoteConfigValue(remoteConfigInstance, 'banner_style').asString().trim().toLowerCase();
+    remoteFlags.banner_text = fbSdk.getRemoteConfigValue(remoteConfigInstance, 'banner_text').asString().trim();
+    remoteFlags.banner_icon = fbSdk.getRemoteConfigValue(remoteConfigInstance, 'banner_icon').asString().trim() || '✨';
+    const rawStyle = fbSdk.getRemoteConfigValue(remoteConfigInstance, 'banner_style').asString().trim().toLowerCase();
     remoteFlags.banner_style = ['accent', 'green', 'amber', 'purple'].includes(rawStyle) ? rawStyle : 'accent';
-    remoteFlags.accent_override = getRemoteConfigValue(remoteConfigInstance, 'accent_override').asString().trim();
-    remoteFlags.enable_kid_calculator = getRemoteConfigValue(remoteConfigInstance, 'enable_kid_calculator').asBoolean();
-    remoteFlags.enable_borrow_requests = getRemoteConfigValue(remoteConfigInstance, 'enable_borrow_requests').asBoolean();
-    remoteFlags.enable_split_purchases = getRemoteConfigValue(remoteConfigInstance, 'enable_split_purchases').asBoolean();
-    remoteFlags.enable_cloud_snapshots = getRemoteConfigValue(remoteConfigInstance, 'enable_cloud_snapshots').asBoolean();
-    remoteFlags.use_server_auth_function = getRemoteConfigValue(remoteConfigInstance, 'use_server_auth_function').asBoolean();
+    remoteFlags.accent_override = fbSdk.getRemoteConfigValue(remoteConfigInstance, 'accent_override').asString().trim();
+    remoteFlags.enable_kid_calculator = fbSdk.getRemoteConfigValue(remoteConfigInstance, 'enable_kid_calculator').asBoolean();
+    remoteFlags.enable_borrow_requests = fbSdk.getRemoteConfigValue(remoteConfigInstance, 'enable_borrow_requests').asBoolean();
+    remoteFlags.enable_split_purchases = fbSdk.getRemoteConfigValue(remoteConfigInstance, 'enable_split_purchases').asBoolean();
+    remoteFlags.enable_cloud_snapshots = fbSdk.getRemoteConfigValue(remoteConfigInstance, 'enable_cloud_snapshots').asBoolean();
+    remoteFlags.use_server_auth_function = fbSdk.getRemoteConfigValue(remoteConfigInstance, 'use_server_auth_function').asBoolean();
   } catch (err) {
     console.warn('[Remote Config] Parse failed:', err);
   }
 }
 
 async function refreshRemoteConfig(force = false) {
-  if (!remoteConfigInstance) return false;
+  if (navigator.onLine === false && !force) return false;
+  try {
+    await ensureFirebaseReady();
+  } catch (_) {
+    return false;
+  }
+  if (!remoteConfigInstance || !fbSdk) return false;
   try {
     remoteConfigInstance.settings.minimumFetchIntervalMillis = force ? 0 : 60000;
-    await withTimeout(fetchAndActivate(remoteConfigInstance), 8000, 'Remote Config');
+    await withTimeout(fbSdk.fetchAndActivate(remoteConfigInstance), 8000, 'Remote Config');
     readRemoteConfigValues();
     remoteConfigState.status = 'ok';
     remoteConfigState.error = null;
@@ -221,38 +305,25 @@ async function refreshRemoteConfig(force = false) {
   }
 }
 
-try {
-  remoteConfigInstance = getRemoteConfig(firebaseApp);
-  remoteConfigInstance.defaultConfig = { ...REMOTE_CONFIG_DEFAULTS };
-  remoteConfigInstance.settings.minimumFetchIntervalMillis = 60000;
-  remoteConfigInstance.settings.fetchTimeoutMillis = 8000;
-  readRemoteConfigValues();
-} catch (err) {
-  console.warn('[Remote Config] Init unavailable:', err);
-}
-
 async function getCallableFunction(name) {
-  const mod = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-functions.js');
+  await ensureFirebaseReady();
+  const mod = await import(`${FIREBASE_SDK_BASE}firebase-functions.js`);
   if (!firebaseFunctionsInstance) {
     firebaseFunctionsInstance = mod.getFunctions(firebaseApp, 'us-central1');
   }
   return mod.httpsCallable(firebaseFunctionsInstance, name);
 }
 
-onAuthStateChanged(firebaseAuth, (user) => {
-  if (user) {
-    firebaseAuthState.status = 'ok';
-    firebaseAuthState.uid = user.uid;
-    firebaseAuthState.error = null;
-  } else if (firebaseAuthState.status !== 'error') {
-    firebaseAuthState.status = 'signed-out';
-    firebaseAuthState.uid = null;
-  }
-  renderSecurityDiagnostics();
-});
-
 let authSignInPromise = null;
 async function ensureFirebaseAuth() {
+  try {
+    await ensureFirebaseReady();
+  } catch (err) {
+    firebaseAuthState.status = 'error';
+    firebaseAuthState.error = formatFirebaseError(err, false);
+    renderSecurityDiagnostics();
+    return null;
+  }
   if (firebaseAuth.currentUser) {
     firebaseAuthState.status = 'ok';
     firebaseAuthState.uid = firebaseAuth.currentUser.uid;
@@ -272,7 +343,7 @@ async function ensureFirebaseAuth() {
           renderSecurityDiagnostics();
           return firebaseAuth.currentUser;
         }
-        const cred = await withTimeout(signInAnonymously(firebaseAuth), 10000, 'Firebase Anonymous Auth');
+        const cred = await withTimeout(fbSdk.signInAnonymously(firebaseAuth), 10000, 'Firebase Anonymous Auth');
         firebaseAuthState.status = 'ok';
         firebaseAuthState.uid = cred.user.uid;
         firebaseAuthState.error = null;
@@ -295,10 +366,10 @@ async function ensureFirebaseAuth() {
 async function syncAdultUidAccess(roomId, adultHash) {
   if (!roomId || !adultHash) return;
   const user = await ensureFirebaseAuth();
-  if (!user) return;
+  if (!user || !fbSdk || !db) return;
   try {
     await withTimeout(
-      set(ref(db, `rooms/${roomId}/adultUids/${user.uid}`), adultHash),
+      fbSdk.set(fbSdk.ref(db, `rooms/${roomId}/adultUids/${user.uid}`), adultHash),
       RTDB_TIMEOUT_MS,
       'Authorizing adult session'
     );
@@ -308,21 +379,22 @@ async function syncAdultUidAccess(roomId, adultHash) {
 }
 
 async function revokeAdultUidAccess(roomId) {
-  if (!roomId || !firebaseAuth.currentUser) return;
+  if (!roomId || !firebaseAuth?.currentUser || !fbSdk || !db) return;
   try {
-    await remove(ref(db, `rooms/${roomId}/adultUids/${firebaseAuth.currentUser.uid}`));
+    await fbSdk.remove(fbSdk.ref(db, `rooms/${roomId}/adultUids/${firebaseAuth.currentUser.uid}`));
   } catch (_) {}
 }
 
 async function readRoomOnce(roomId, label, allowLocalFallback = true) {
   await ensureFirebaseAuth();
+  if (!fbSdk || !db) throw new Error('Offline — Firebase SDK unavailable.');
   try {
-    return await withTimeout(get(roomRef(roomId)), RTDB_TIMEOUT_MS, label);
+    return await withTimeout(fbSdk.get(roomRef(roomId)), RTDB_TIMEOUT_MS, label);
   } catch (err) {
     if (allowLocalFallback && /client is offline/i.test(err?.message || '') && navigator.onLine !== false) {
       return await withTimeout(
         new Promise((resolve, reject) => {
-          onValue(roomRef(roomId), resolve, reject, { onlyOnce: true });
+          fbSdk.onValue(roomRef(roomId), resolve, reject, { onlyOnce: true });
         }),
         RTDB_TIMEOUT_MS,
         label
@@ -356,8 +428,29 @@ const UI_KEY = 'disney_allowance_ui_v1';
 const NOTIF_PREF_KEY = 'vacation_allowance_notifs_v1';
 const NOTIF_KID_KEY = 'vacation_allowance_notif_kid_v1';
 const DAILY_SNAP_KEY = 'vacation_allowance_daily_snap_v1';
+const INSTALL_DISMISS_KEY = 'vacation_allowance_install_dismissed_v1';
+const IDB_NAME = 'vacation_allowance_store_v1';
+const IDB_STORE = 'kv';
 const PBKDF2_ITERATIONS = 100000;
 const MAX_KIDS = 6;
+
+const COMMON_TIMEZONES = [
+  ['America/New_York', 'Eastern Time (ET — Orlando / NYC)'],
+  ['America/Chicago', 'Central Time (CT — Chicago / Dallas)'],
+  ['America/Denver', 'Mountain Time (MT — Denver / Salt Lake)'],
+  ['America/Phoenix', 'Arizona (MST — Phoenix)'],
+  ['America/Los_Angeles', 'Pacific Time (PT — Anaheim / LA)'],
+  ['America/Anchorage', 'Alaska Time (AKT)'],
+  ['Pacific/Honolulu', 'Hawaii Time (HST)'],
+  ['America/Puerto_Rico', 'Atlantic / Caribbean (AST — San Juan)'],
+  ['America/Cancun', 'Cancun / Riviera Maya (EST)'],
+  ['Europe/London', 'London (GMT/BST)'],
+  ['Europe/Paris', 'Central Europe (CET — Paris / Rome)'],
+  ['Asia/Tokyo', 'Tokyo (JST)'],
+  ['Australia/Sydney', 'Sydney (AEST/AEDT)'],
+  ['Pacific/Auckland', 'Auckland (NZST/NZDT)'],
+  ['UTC', 'UTC']
+];
 
 const TRIP_ICONS = ['✈️', '🏰', '🚢', '🏖️', '🏔️', '🎢', '🏕️', '🌴'];
 const ACCENTS = {
@@ -373,6 +466,8 @@ let session = null; // { roomId, role: 'adult' | 'kid', auth, tracker }
 let uiState = { activeTab: 'kid1', entryMode: 'spend' };
 let unsubscribeRoom = null;
 let isFlushing = false;
+let queueRetryAttempt = 0;
+let queueRetryTimer = null;
 let lastUndo = null;
 let knownTxIds = new Set();
 let knownBannerText = '';
@@ -389,6 +484,9 @@ let knownAlertIds = new Set();
 let notifsEnabled = false;
 let notifKidByRoom = {};
 let pendingKidBorrow = null;
+let txRtdbKeys = {}; // { [roomId]: { [kidId]: { [txId]: rtdbKey } } }
+let deferredInstallPrompt = null;
+let idbPromise = null;
 
 let pickerState = {
   create: { icon: '✈️', color: 'sky' },
@@ -398,8 +496,209 @@ let pickerState = {
 const toCents = (n) => Math.round((Number(n) || 0) * 100);
 const fromCents = (c) => c / 100;
 const getCurrency = () => (session && session.tracker && session.tracker.currency) || '$';
-const fmt = (n) => getCurrency() + Number(n || 0).toFixed(2);
+const fmt = (n) => {
+  const val = Number(n || 0);
+  const absStr = getCurrency() + Math.abs(val).toFixed(2);
+  return val < 0 ? `−${absStr}` : absStr;
+};
 const esc = (s) => String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function openStoreDb() {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  if (!idbPromise) {
+    idbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const idb = req.result;
+          if (!idb.objectStoreNames.contains(IDB_STORE)) {
+            idb.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+  return idbPromise;
+}
+
+async function idbPut(key, value) {
+  try {
+    const idb = await openStoreDb();
+    if (!idb) return;
+    await new Promise((resolve) => {
+      const tx = idb.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch (_) {}
+}
+
+async function idbDelete(key) {
+  try {
+    const idb = await openStoreDb();
+    if (!idb) return;
+    await new Promise((resolve) => {
+      const tx = idb.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch (_) {}
+}
+
+async function idbGet(key) {
+  try {
+    const idb = await openStoreDb();
+    if (!idb) return null;
+    return await new Promise((resolve) => {
+      const tx = idb.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => resolve(null);
+    });
+  } catch (_) {
+    return null;
+  }
+}
+
+function requestPersistentStorage() {
+  try {
+    if (navigator.storage && typeof navigator.storage.persist === 'function') {
+      navigator.storage.persist().catch(() => {});
+    }
+  } catch (_) {}
+}
+
+function getDeviceTimeZone() {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz && isValidTimeZone(tz)) return tz;
+  } catch (_) {}
+  return 'America/New_York';
+}
+
+function isValidTimeZone(tz) {
+  if (!tz || typeof tz !== 'string') return false;
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function getEffectiveTimeZone(tracker) {
+  const tz = tracker && typeof tracker.timeZone === 'string' ? tracker.timeZone.trim() : '';
+  return isValidTimeZone(tz) ? tz : getDeviceTimeZone();
+}
+
+function populateTimeZoneSelect(selectId, selectedTz) {
+  const el = document.getElementById(selectId);
+  if (!el) return;
+  const deviceTz = getDeviceTimeZone();
+  const target = isValidTimeZone(selectedTz) ? selectedTz : deviceTz;
+  const options = [...COMMON_TIMEZONES];
+  if (!options.some(([val]) => val === deviceTz)) {
+    options.unshift([deviceTz, `${deviceTz} (This Device)`]);
+  }
+  if (!options.some(([val]) => val === target)) {
+    options.unshift([target, target]);
+  }
+  el.innerHTML = options.map(([val, label]) =>
+    `<option value="${esc(val)}" ${val === target ? 'selected' : ''}>${esc(label)}</option>`
+  ).join('');
+  el.value = target;
+}
+
+function isStandaloneMode() {
+  return (
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+    window.navigator.standalone === true
+  );
+}
+
+function isIOSDevice() {
+  return /iphone|ipad|ipod/i.test(window.navigator.userAgent || '');
+}
+
+function renderInstallUi() {
+  const banner = document.getElementById('pwaInstallBanner');
+  const settingsBtn = document.getElementById('settingsInstallBtn');
+  const installBtn = document.getElementById('pwaInstallBtn');
+  const titleEl = document.getElementById('pwaInstallTitle');
+  const subEl = document.getElementById('pwaInstallSub');
+
+  const installed = isStandaloneMode();
+  const canPrompt = Boolean(deferredInstallPrompt);
+  const ios = isIOSDevice();
+  const canOffer = !installed && (canPrompt || ios);
+
+  if (settingsBtn) {
+    settingsBtn.classList.toggle('hidden', !canOffer);
+    settingsBtn.textContent = ios && !canPrompt
+      ? '📲 How to Install on iPhone / iPad'
+      : '📲 Install App to Home Screen';
+  }
+
+  if (!banner) return;
+  let dismissed = false;
+  try { dismissed = localStorage.getItem(INSTALL_DISMISS_KEY) === '1'; } catch (_) {}
+
+  if (!canOffer || dismissed) {
+    banner.classList.add('hidden');
+    return;
+  }
+  if (titleEl) titleEl.textContent = ios && !canPrompt ? 'Add to iPhone Home Screen' : 'Install for Offline Travel';
+  if (subEl) {
+    subEl.textContent = ios && !canPrompt
+      ? 'Keeps offline data safe from Safari cleanup and enables notifications.'
+      : 'Works instantly on flights & cruise Wi-Fi, with automatic sync.';
+  }
+  if (installBtn) installBtn.textContent = ios && !canPrompt ? 'How to Add' : 'Install';
+  banner.classList.remove('hidden');
+}
+
+async function triggerPwaInstall() {
+  if (deferredInstallPrompt) {
+    const promptEv = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    try {
+      await promptEv.prompt();
+      const choice = await promptEv.userChoice;
+      if (choice && choice.outcome === 'accepted') {
+        toast('App installed for offline travel!');
+      }
+    } catch (_) {}
+    renderInstallUi();
+    return;
+  }
+  if (isIOSDevice()) {
+    document.getElementById('iosInstallModal')?.classList.remove('hidden');
+  }
+}
+
+function updateOfflineBanner() {
+  const banner = document.getElementById('offlineBanner');
+  const textEl = document.getElementById('offlineBannerText');
+  if (!banner) return;
+  const offline = navigator.onLine === false;
+  const pendingCount = session ? getQueue().filter(i => i.roomId === session.roomId).length : 0;
+  if (!offline) {
+    banner.classList.add('hidden');
+    return;
+  }
+  if (textEl) {
+    textEl.textContent = pendingCount
+      ? `Offline Mode — ${pendingCount} change${pendingCount === 1 ? '' : 's'} saved locally and will auto-sync when signal returns.`
+      : 'Offline Mode — viewing cached balances; new entries will auto-sync when signal returns.';
+  }
+  banner.classList.remove('hidden');
+}
 
 function parseNonNegNumber(val, fallback) {
   if (val === '' || val === null || val === undefined) return fallback;
@@ -585,30 +884,45 @@ function getKidDailyAllowance(tracker, kidKey) {
   return parseNonNegNumber(tracker.dailyAllowance, 25);
 }
 
-function todayLocalStr() {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+function todayLocalStr(timeZone) {
+  const tz = isValidTimeZone(timeZone) ? timeZone : getEffectiveTimeZone(session && session.tracker);
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date());
+  } catch (_) {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
 }
 
-function computeAutoDay(startDateStr, totalDays) {
+function daysBetweenIso(startIso, endIso) {
+  const s = new Date(`${startIso}T00:00:00Z`);
+  const e = new Date(`${endIso}T00:00:00Z`);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return 0;
+  return Math.floor((e.getTime() - s.getTime()) / 86400000);
+}
+
+function computeAutoDay(startDateStr, totalDays, timeZone) {
   if (!startDateStr) return null;
-  const parts = startDateStr.split('-').map(Number);
-  if (parts.length !== 3) return null;
-  const start = new Date(parts[0], parts[1] - 1, parts[2]);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const diff = Math.floor((today - start) / 86400000) + 1;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDateStr)) return null;
+  const todayIso = todayLocalStr(timeZone);
+  const diff = daysBetweenIso(startDateStr, todayIso) + 1;
   return Math.min(totalDays, Math.max(1, diff));
 }
 
 function applyAutoDayIfNeeded(tracker) {
   if (!tracker.tripStartDate) return false;
-  const today = todayLocalStr();
+  const tz = getEffectiveTimeZone(tracker);
+  const today = todayLocalStr(tz);
   if (tracker.dayOverrideDate === today) return false;
-  const autoDay = computeAutoDay(tracker.tripStartDate, tracker.totalDays);
+  const autoDay = computeAutoDay(tracker.tripStartDate, tracker.totalDays, tz);
   if (autoDay && autoDay !== tracker.currentDay) {
     tracker.currentDay = autoDay;
     return true;
@@ -624,11 +938,13 @@ function makeBlankTracker() {
     currency: '$',
     budgetMode: 'daily',
     allowBorrow: true,
+    allowNegative: true,
     dailyAllowance: 25,
     totalDays: 6,
     currentDay: 1,
     tripStartDate: '',
     dayOverrideDate: '',
+    timeZone: getDeviceTimeZone(),
     kidOrder: ['kid1', 'kid2'],
     kids: {
       kid1: { id: 'kid1', name: 'Kid 1', dailyAllowance: null, transactions: [] },
@@ -647,10 +963,82 @@ function normalizeTx(t, fallbackDay) {
     day: Number(t.day) || fallbackDay || 1,
     timeLabel: t.timeLabel || t.timestamp || '',
     createdAt: Number(t.createdAt) || 0,
-    borrowed: Boolean(t.borrowed)
+    borrowed: Boolean(t.borrowed),
+    overBudget: Boolean(t.overBudget)
   };
   if (t.splitGroupId) tx.splitGroupId = String(t.splitGroupId);
   return tx;
+}
+
+function recordTxRtdbKeys(roomId, rawTracker) {
+  if (!roomId || !rawTracker || !rawTracker.kids || typeof rawTracker.kids !== 'object') return;
+  if (!txRtdbKeys[roomId]) txRtdbKeys[roomId] = {};
+  Object.entries(rawTracker.kids).forEach(([kidId, rawKid]) => {
+    const map = {};
+    const rawTx = rawKid && rawKid.transactions;
+    if (Array.isArray(rawTx)) {
+      rawTx.forEach((t, idx) => {
+        if (t && t.id) map[t.id] = String(idx);
+      });
+    } else if (rawTx && typeof rawTx === 'object') {
+      Object.entries(rawTx).forEach(([key, t]) => {
+        if (t && t.id) map[t.id] = key;
+      });
+    }
+    txRtdbKeys[roomId][kidId] = map;
+  });
+}
+
+function extractTxList(rawTx, curDay) {
+  if (!rawTx) return [];
+  const rawArr = Array.isArray(rawTx) ? rawTx : Object.values(rawTx);
+  return rawArr
+    .filter(t => t && typeof t === 'object')
+    .map(t => normalizeTx(t, curDay))
+    .sort((a, b) => ((a.createdAt || 0) - (b.createdAt || 0)) || ((a.day || 1) - (b.day || 1)));
+}
+
+function serializeTxForRtdb(tx) {
+  const out = {
+    id: String(tx.id),
+    type: tx.type || 'spend',
+    amount: Number(tx.amount) || 0,
+    note: String(tx.note || ''),
+    day: Math.max(1, Number(tx.day) || 1),
+    timeLabel: String(tx.timeLabel || ''),
+    createdAt: Number(tx.createdAt) || 0,
+    borrowed: Boolean(tx.borrowed),
+    overBudget: Boolean(tx.overBudget)
+  };
+  if (tx.splitGroupId) out.splitGroupId = String(tx.splitGroupId);
+  return out;
+}
+
+function trackerForRtdb(tracker) {
+  const clean = normalizeTracker(JSON.parse(JSON.stringify(tracker)));
+  const kidsOut = {};
+  getKidOrder(clean).forEach((kidId) => {
+    const kid = clean.kids[kidId];
+    const txMap = {};
+    (kid.transactions || []).forEach((tx) => {
+      if (tx && tx.id) txMap[tx.id] = serializeTxForRtdb(tx);
+    });
+    const kidObj = {
+      id: kidId,
+      name: kid.name
+    };
+    if (kid.dailyAllowance !== null && kid.dailyAllowance !== undefined && kid.dailyAllowance !== '') {
+      kidObj.dailyAllowance = Number(kid.dailyAllowance);
+    }
+    if (Object.keys(txMap).length) {
+      kidObj.transactions = txMap;
+    }
+    kidsOut[kidId] = kidObj;
+  });
+  return {
+    ...clean,
+    kids: kidsOut
+  };
 }
 
 function recomputeBorrowedFlags(tracker, kidKey) {
@@ -658,6 +1046,7 @@ function recomputeBorrowedFlags(tracker, kidKey) {
   if (!Array.isArray(list)) return;
   const isLump = tracker.budgetMode === 'lump';
   const dailyCents = toCents(getKidDailyAllowance(tracker, kidKey));
+  const baseCapCents = dailyCents * tracker.totalDays;
   const order = list
     .map((t, idx) => ({ t, idx }))
     .sort((a, b) =>
@@ -670,17 +1059,21 @@ function recomputeBorrowedFlags(tracker, kidKey) {
   order.forEach(({ t }) => {
     const amtCents = toCents(t.amount);
     const unlockedCents = isLump
-      ? dailyCents * tracker.totalDays
+      ? baseCapCents
       : dailyCents * (Number(t.day) || 1);
     if (t.type === 'bonus') {
       bonusCents += amtCents;
       t.borrowed = false;
+      t.overBudget = false;
     } else if (t.type === 'gift') {
       giftCents += amtCents;
       t.borrowed = false;
+      t.overBudget = false;
     } else {
       spentCents += amtCents;
-      t.borrowed = !isLump && (unlockedCents + bonusCents + giftCents - spentCents) < 0;
+      const isOverTrip = (baseCapCents + bonusCents + giftCents - spentCents) < 0;
+      t.overBudget = isOverTrip;
+      t.borrowed = !isOverTrip && !isLump && (unlockedCents + bonusCents + giftCents - spentCents) < 0;
     }
   });
 }
@@ -710,9 +1103,7 @@ function normalizeTracker(parsed) {
         id: k,
         name: rawKid.name || `Kid ${idx + 1}`,
         dailyAllowance: customDaily,
-        transactions: Array.isArray(rawKid.transactions)
-          ? rawKid.transactions.map(t => normalizeTx(t, curDay))
-          : []
+        transactions: extractTxList(rawKid.transactions, curDay)
       };
     });
 
@@ -720,19 +1111,22 @@ function normalizeTracker(parsed) {
     const rawAccent = typeof parsed.accentColor === 'string' ? parsed.accentColor.trim() : 'sky';
     const validAccent = ACCENTS[rawAccent] || isValidHexColor(rawAccent) ? rawAccent : 'sky';
     const rawBannerStyle = String(parsed.bannerStyle || 'accent').toLowerCase();
+    const rawTz = typeof parsed.timeZone === 'string' ? parsed.timeZone.trim() : '';
 
-    return {
+    const normalized = {
       tripName: parsed.tripName || 'Vacation Allowance',
       tripIcon: parsed.tripIcon || '✈️',
       accentColor: validAccent,
       currency: parsed.currency || '$',
       budgetMode: parsed.budgetMode === 'lump' ? 'lump' : 'daily',
       allowBorrow: parsed.allowBorrow !== false,
+      allowNegative: parsed.allowNegative !== false,
       dailyAllowance: parseNonNegNumber(parsed.dailyAllowance, 25),
       totalDays,
       currentDay: curDay,
       tripStartDate: parsed.tripStartDate || '',
       dayOverrideDate: parsed.dayOverrideDate || '',
+      timeZone: isValidTimeZone(rawTz) ? rawTz : '',
       fcmVapidKey: typeof parsed.fcmVapidKey === 'string' ? parsed.fcmVapidKey.trim() : '',
       bannerText: typeof parsed.bannerText === 'string' ? parsed.bannerText.trim().slice(0, 120) : '',
       bannerIcon: typeof parsed.bannerIcon === 'string' && parsed.bannerIcon.trim() ? parsed.bannerIcon.trim().slice(0, 8) : '✨',
@@ -746,6 +1140,8 @@ function normalizeTracker(parsed) {
       kidOrder: rawOrder,
       kids
     };
+    recomputeAllBorrowed(normalized);
+    return normalized;
   }
   if (parsed && parsed.settings && Array.isArray(parsed.transactions)) {
     const k1Name = parsed.settings.kid1 || 'Kid 1';
@@ -758,24 +1154,28 @@ function normalizeTracker(parsed) {
       if (t.kid === k2Name) k2Tx.push(item);
       else k1Tx.push(item);
     });
-    return {
+    const normalized = {
       tripName: 'Vacation Allowance',
       tripIcon: '✈️',
       accentColor: 'sky',
       currency: '$',
       budgetMode: 'daily',
       allowBorrow: true,
+      allowNegative: true,
       dailyAllowance: parseNonNegNumber(parsed.settings.dailyAllowance, 25),
       totalDays,
       currentDay: curDay,
       tripStartDate: '',
       dayOverrideDate: '',
+      timeZone: getDeviceTimeZone(),
       kidOrder: ['kid1', 'kid2'],
       kids: {
         kid1: { id: 'kid1', name: k1Name, dailyAllowance: null, transactions: k1Tx },
         kid2: { id: 'kid2', name: k2Name, dailyAllowance: null, transactions: k2Tx }
       }
     };
+    recomputeAllBorrowed(normalized);
+    return normalized;
   }
   throw new Error('Unrecognized backup structure');
 }
@@ -785,7 +1185,7 @@ function normalizeRoomId(raw) {
 }
 
 function roomRef(roomId) {
-  return ref(db, `rooms/${roomId}`);
+  return fbSdk.ref(db, `rooms/${roomId}`);
 }
 
 function randomSalt() {
@@ -822,6 +1222,7 @@ function cleanJsonString(raw) {
 
 function saveUiState() {
   try { localStorage.setItem(UI_KEY, JSON.stringify(uiState)); } catch (_) {}
+  idbPut(UI_KEY, uiState);
 }
 
 function loadUiState() {
@@ -851,6 +1252,8 @@ function saveSession() {
     if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
     else localStorage.removeItem(SESSION_KEY);
   } catch (_) {}
+  if (session) idbPut(SESSION_KEY, session);
+  else idbDelete(SESSION_KEY);
 }
 
 function getQueue() {
@@ -862,6 +1265,8 @@ function getQueue() {
 
 function setQueue(q) {
   try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q)); } catch (_) {}
+  idbPut(QUEUE_KEY, q);
+  updateOfflineBanner();
 }
 
 function setStatus(text, dotClass) {
@@ -978,11 +1383,13 @@ function applyMutationToState(state, mut) {
     tracker.currency = s.currency;
     tracker.budgetMode = s.budgetMode;
     tracker.allowBorrow = s.allowBorrow;
+    tracker.allowNegative = s.allowNegative !== false;
     tracker.dailyAllowance = s.dailyAllowance;
     tracker.totalDays = s.totalDays;
     tracker.currentDay = s.currentDay;
     tracker.tripStartDate = s.tripStartDate;
     tracker.dayOverrideDate = s.dayOverrideDate;
+    if (s.timeZone !== undefined) tracker.timeZone = s.timeZone;
     if (s.fcmVapidKey !== undefined) tracker.fcmVapidKey = s.fcmVapidKey;
     if (s.bannerText !== undefined) tracker.bannerText = s.bannerText;
     if (s.bannerIcon !== undefined) tracker.bannerIcon = s.bannerIcon;
@@ -1024,6 +1431,8 @@ async function enqueueMutation(mut) {
   const q = getQueue();
   q.push({ mutId, roomId: session.roomId, mut });
   setQueue(q);
+  queueRetryAttempt = 0;
+  clearQueueRetry();
   await flushQueue();
 }
 
@@ -1238,9 +1647,9 @@ async function showLocalNotification(title, body, tag) {
 async function syncFcmTokenRecord() {
   if (!session || !fcmRegisteredToken) return;
   const user = await ensureFirebaseAuth();
-  if (!user) return;
+  if (!user || !fbSdk || !db) return;
   try {
-    await set(ref(db, `rooms/${session.roomId}/fcmTokens/${user.uid}`), {
+    await fbSdk.set(fbSdk.ref(db, `rooms/${session.roomId}/fcmTokens/${user.uid}`), {
       token: fcmRegisteredToken,
       role: session.role,
       kidKey: session.role === 'kid' ? getNotifKidKey() : '',
@@ -1253,13 +1662,15 @@ async function syncFcmTokenRecord() {
 
 async function registerFcmIfConfigured(showFeedback = false) {
   if (!session || !notifsEnabled || !('Notification' in window) || Notification.permission !== 'granted') return false;
+  if (navigator.onLine === false) return false;
   const vapidKey = getActiveVapidKey().trim();
   if (!vapidKey) {
     updateNotifUi();
     return false;
   }
   try {
-    const mod = await import('https://www.gstatic.com/firebasejs/11.6.1/firebase-messaging.js');
+    await ensureFirebaseReady();
+    const mod = await import(`${FIREBASE_SDK_BASE}firebase-messaging.js`);
     const supported = await mod.isSupported();
     if (!supported) {
       if (showFeedback) toast('FCM Web Push is not supported in this browser; live alerts remain active');
@@ -1306,8 +1717,8 @@ async function toggleDeviceNotifications(fromSettings = false) {
   if (Notification.permission === 'granted' && notifsEnabled) {
     saveNotifPref(false);
     fcmRegisteredToken = '';
-    if (session && firebaseAuth.currentUser) {
-      remove(ref(db, `rooms/${session.roomId}/fcmTokens/${firebaseAuth.currentUser.uid}`)).catch(() => {});
+    if (session && firebaseAuth?.currentUser && fbSdk && db) {
+      fbSdk.remove(fbSdk.ref(db, `rooms/${session.roomId}/fcmTokens/${firebaseAuth.currentUser.uid}`)).catch(() => {});
     }
     updateNotifUi();
     toast('Notifications muted on this device');
@@ -1355,20 +1766,32 @@ function renderAlertsBanner() {
     host.innerHTML = '';
     return;
   }
-  host.innerHTML = alerts.map(a => `
-    <div class="alert-card">
-      <div>
-        <strong>🙋 ${esc(a.kidName)} wants to borrow ahead</strong><br/>
-        <span>Item: ${fmt(a.amount)}${a.borrowAmount > 0 ? ` (borrows ${fmt(a.borrowAmount)} from future days)` : ''}${a.note ? ` — ${esc(a.note)}` : ''}</span>
-      </div>
-      <button type="button" class="alert-dismiss" data-action="dismiss-alert" data-id="${esc(a.id)}">Dismiss</button>
-    </div>
-  `).join('');
+  host.innerHTML = alerts.map(a => {
+    const isOver = /over trip budget/i.test(a.note || '');
+    const heading = isOver
+      ? `🙋 ${esc(a.kidName)} wants to go over trip budget`
+      : `🙋 ${esc(a.kidName)} wants to borrow ahead`;
+    const detail = isOver
+      ? `Item: ${fmt(a.amount)} (${fmt(a.borrowAmount || a.amount)} over remaining trip total)`
+      : `Item: ${fmt(a.amount)}${a.borrowAmount > 0 ? ` (borrows ${fmt(a.borrowAmount)} from future days)` : ''}${a.note ? ` — ${esc(a.note)}` : ''}`;
+    return `
+      <div class="alert-card">
+        <div>
+          <strong>${heading}</strong><br/>
+          <span>${detail}</span>
+        </div>
+        <button type="button" class="alert-dismiss" data-action="dismiss-alert" data-id="${esc(a.id)}">Dismiss</button>
+      </div>`;
+  }).join('');
 }
 
 async function sendBorrowRequestAlert() {
   if (!session || session.role !== 'kid' || !pendingKidBorrow) return;
   const user = await ensureFirebaseAuth();
+  if (!fbSdk || !db) {
+    toast('You are offline — try again when connected.');
+    return;
+  }
   if (!user && firebaseAuthState.error) {
     toast('Could not send request: ' + firebaseAuthState.error);
     return;
@@ -1381,13 +1804,13 @@ async function sendBorrowRequestAlert() {
     kidName: pendingKidBorrow.kidName,
     amount: pendingKidBorrow.amount,
     borrowAmount: pendingKidBorrow.borrowAmount,
-    note: '',
+    note: String(pendingKidBorrow.note || '').slice(0, 200),
     createdAt: Date.now(),
     fromUid: user ? user.uid : 'kid'
   };
   try {
-    await withTimeout(set(ref(db, `rooms/${session.roomId}/alerts/${id}`), payload), RTDB_TIMEOUT_MS, 'Sending borrow request');
-    toast('Sent borrow request to parents!');
+    await withTimeout(fbSdk.set(fbSdk.ref(db, `rooms/${session.roomId}/alerts/${id}`), payload), RTDB_TIMEOUT_MS, 'Sending request');
+    toast(pendingKidBorrow.isOverBudget ? 'Sent over-budget request to parents!' : 'Sent borrow request to parents!');
   } catch (err) {
     console.error('[RTDB] sendBorrowRequestAlert failed:', err);
     toast('Request failed: ' + formatFirebaseError(err));
@@ -1397,7 +1820,8 @@ async function sendBorrowRequestAlert() {
 async function dismissRoomAlert(alertId) {
   if (!session || session.role !== 'adult' || !alertId) return;
   try {
-    await remove(ref(db, `rooms/${session.roomId}/alerts/${alertId}`));
+    await ensureFirebaseReady();
+    await fbSdk.remove(fbSdk.ref(db, `rooms/${session.roomId}/alerts/${alertId}`));
     delete latestRoomAlerts[alertId];
     renderAlertsBanner();
   } catch (err) {
@@ -1421,6 +1845,10 @@ function buildSnapshotSummary(tracker) {
 
 async function saveCloudSnapshot(label, trigger = 'manual', silent = false) {
   if (!session || session.role !== 'adult') return false;
+  if (navigator.onLine === false) {
+    if (!silent) toast('Offline — cloud snapshots require a connection');
+    return false;
+  }
   const btn = !silent ? document.querySelector('[data-action="save-snapshot"]') : null;
   const statusEl = document.getElementById('snapshotStatus');
   if (btn) {
@@ -1433,22 +1861,23 @@ async function saveCloudSnapshot(label, trigger = 'manual', silent = false) {
   }
   try {
     await ensureFirebaseAuth();
+    if (!fbSdk || !db) throw new Error('Offline — Firebase unavailable');
     if (session.auth && session.auth.adultHash) {
       await syncAdultUidAccess(session.roomId, session.auth.adultHash);
     }
-    const cleanTracker = normalizeTracker(JSON.parse(JSON.stringify(session.tracker)));
+    const cleanTracker = trackerForRtdb(session.tracker);
     const snapId = 'snap_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
     const snapshotObj = {
       id: snapId,
       createdAt: Date.now(),
       label: String(label || 'Manual Snapshot').slice(0, 120),
       trigger: String(trigger || 'manual').slice(0, 40),
-      summary: buildSnapshotSummary(cleanTracker).slice(0, 160),
+      summary: buildSnapshotSummary(session.tracker).slice(0, 160),
       tracker: cleanTracker
     };
-    const snapRef = ref(db, `rooms/${session.roomId}/snapshots/${snapId}`);
+    const snapRef = fbSdk.ref(db, `rooms/${session.roomId}/snapshots/${snapId}`);
     try {
-      await withTimeout(set(snapRef, snapshotObj), RTDB_TIMEOUT_MS, 'Saving cloud snapshot');
+      await withTimeout(fbSdk.set(snapRef, snapshotObj), RTDB_TIMEOUT_MS, 'Saving cloud snapshot');
     } catch (firstErr) {
       if (
         /permission_denied|permission-denied/i.test(`${firstErr?.code || ''} ${firstErr?.message || ''}`) &&
@@ -1456,7 +1885,7 @@ async function saveCloudSnapshot(label, trigger = 'manual', silent = false) {
         session.auth.adultHash
       ) {
         await syncAdultUidAccess(session.roomId, session.auth.adultHash);
-        await withTimeout(set(snapRef, snapshotObj), RTDB_TIMEOUT_MS, 'Saving cloud snapshot');
+        await withTimeout(fbSdk.set(snapRef, snapshotObj), RTDB_TIMEOUT_MS, 'Saving cloud snapshot');
       } else {
         throw firstErr;
       }
@@ -1472,7 +1901,7 @@ async function saveCloudSnapshot(label, trigger = 'manual', silent = false) {
       await Promise.all(
         toRemove.map(s => {
           delete latestRoomSnapshots[s.id];
-          return remove(ref(db, `rooms/${session.roomId}/snapshots/${s.id}`)).catch(() => {});
+          return fbSdk.remove(fbSdk.ref(db, `rooms/${session.roomId}/snapshots/${s.id}`)).catch(() => {});
         })
       );
     }
@@ -1552,10 +1981,119 @@ async function restoreCloudSnapshot(snapId) {
   toast('Restored snapshot: ' + snap.label);
 }
 
+function clearQueueRetry() {
+  if (queueRetryTimer) {
+    clearTimeout(queueRetryTimer);
+    queueRetryTimer = null;
+  }
+}
+
+function scheduleQueueRetry() {
+  clearQueueRetry();
+  if (!session || session.role !== 'adult') return;
+  const pending = getQueue().filter(i => i.roomId === session.roomId);
+  if (!pending.length) return;
+  queueRetryAttempt = Math.min(queueRetryAttempt + 1, 5);
+  const baseMs = Math.min(45000, 3000 * Math.pow(2, queueRetryAttempt - 1));
+  const jitter = Math.floor(Math.random() * 1000);
+  queueRetryTimer = setTimeout(() => {
+    queueRetryTimer = null;
+    if (session && navigator.onLine !== false) {
+      flushQueue();
+    }
+  }, baseMs + jitter);
+}
+
+function getKnownRtdbTxKey(roomId, kidKey, txId) {
+  return txRtdbKeys[roomId]?.[kidKey]?.[txId] || null;
+}
+
+function setKnownRtdbTxKey(roomId, kidKey, txId, rtdbKey) {
+  if (!txRtdbKeys[roomId]) txRtdbKeys[roomId] = {};
+  if (!txRtdbKeys[roomId][kidKey]) txRtdbKeys[roomId][kidKey] = {};
+  txRtdbKeys[roomId][kidKey][txId] = rtdbKey;
+}
+
+function buildPartialRoomUpdates(roomId, roomQ) {
+  const updates = {};
+  const addedKeys = [];
+  const touchedTx = new Set();
+  const markTouched = (kidKey, key) => {
+    const token = `${kidKey}:${key}`;
+    if (touchedTx.has(token)) return false;
+    touchedTx.add(token);
+    return true;
+  };
+  for (const item of roomQ) {
+    const mut = item.mut;
+    if (mut.type === 'ADD_TX') {
+      const tx = serializeTxForRtdb(mut.tx);
+      if (!markTouched(mut.kidKey, tx.id)) return null;
+      updates[`tracker/kids/${mut.kidKey}/transactions/${tx.id}`] = tx;
+      addedKeys.push([mut.kidKey, tx.id, tx.id]);
+    } else if (mut.type === 'ADD_SPLIT_TX') {
+      const entries = Array.isArray(mut.entries) ? mut.entries : [];
+      if (!entries.length) return null;
+      for (const { kidKey, tx: rawTx } of entries) {
+        const tx = serializeTxForRtdb(rawTx);
+        if (!markTouched(kidKey, tx.id)) return null;
+        updates[`tracker/kids/${kidKey}/transactions/${tx.id}`] = tx;
+        addedKeys.push([kidKey, tx.id, tx.id]);
+      }
+    } else if (mut.type === 'RESTORE_TX') {
+      const items = Array.isArray(mut.items) ? mut.items : [{ kidKey: mut.kidKey, tx: mut.tx }];
+      for (const { kidKey, tx: rawTx } of items) {
+        const tx = serializeTxForRtdb(rawTx);
+        const key = getKnownRtdbTxKey(roomId, kidKey, tx.id) || tx.id;
+        if (!markTouched(kidKey, key)) return null;
+        updates[`tracker/kids/${kidKey}/transactions/${key}`] = tx;
+        addedKeys.push([kidKey, tx.id, key]);
+      }
+    } else if (mut.type === 'EDIT_TX') {
+      const targets = Array.isArray(mut.targets)
+        ? mut.targets
+        : [{ kidKey: mut.kidKey, txId: mut.txId, updates: mut.updates }];
+      for (const { kidKey, txId, updates: u } of targets) {
+        const key = getKnownRtdbTxKey(roomId, kidKey, txId);
+        if (!key || !markTouched(kidKey, key)) return null; // Fall back to transaction if legacy key isn't loaded or tx was already touched
+        const base = `tracker/kids/${kidKey}/transactions/${key}`;
+        if (u.type !== undefined) updates[`${base}/type`] = u.type;
+        if (u.day !== undefined) updates[`${base}/day`] = Math.max(1, Number(u.day) || 1);
+        if (u.amount !== undefined) updates[`${base}/amount`] = Number(u.amount) || 0;
+        if (u.note !== undefined) updates[`${base}/note`] = String(u.note || '');
+      }
+    } else if (mut.type === 'DELETE_TX') {
+      const targets = Array.isArray(mut.targets) ? mut.targets : [{ kidKey: mut.kidKey, txId: mut.txId }];
+      for (const { kidKey, txId } of targets) {
+        const key = getKnownRtdbTxKey(roomId, kidKey, txId);
+        if (!key || !markTouched(kidKey, key)) return null; // Fall back to transaction if legacy key isn't loaded or tx was already touched
+        updates[`tracker/kids/${kidKey}/transactions/${key}`] = null;
+      }
+    } else if (mut.type === 'SET_DAY') {
+      updates['tracker/currentDay'] = mut.currentDay;
+      if (mut.dayOverrideDate !== undefined) updates['tracker/dayOverrideDate'] = mut.dayOverrideDate;
+    } else {
+      return null; // UPDATE_SETTINGS and IMPORT_TRACKER use full transaction
+    }
+  }
+  updates['updatedAt'] = Date.now();
+  return { updates, addedKeys };
+}
+
 async function flushQueue() {
   if (!session || session.role !== 'adult' || isFlushing) return;
   const roomQ = getQueue().filter(item => item.roomId === session.roomId);
-  if (!roomQ.length) return;
+  if (!roomQ.length) {
+    clearQueueRetry();
+    queueRetryAttempt = 0;
+    return;
+  }
+
+  if (navigator.onLine === false) {
+    setStatus(`Room ${session.roomId} • Offline (${roomQ.length} queued)`, 'warn');
+    updateOfflineBanner();
+    return;
+  }
 
   isFlushing = true;
   let succeeded = false;
@@ -1563,75 +2101,123 @@ async function flushQueue() {
 
   try {
     const user = await ensureFirebaseAuth();
+    if (!fbSdk || !db) throw new Error('Offline — Firebase SDK unavailable');
     const uid = user ? user.uid : null;
     const flushedIds = new Set(roomQ.map(item => item.mutId));
-    const hasDayMut = roomQ.some(i => i.mut.type === 'SET_DAY' || i.mut.type === 'UPDATE_SETTINGS');
+    const partial = buildPartialRoomUpdates(session.roomId, roomQ);
 
-    const txResult = await withTimeout(
-      runTransaction(
-        roomRef(session.roomId),
-        (remote) => {
-          if (remote === null) return remote;
-          if (!remote.auth && !remote.tracker) return; // abort
+    if (partial) {
+      // Conflict-free multi-path update for transactions & day changes (zero full-room contention)
+      try {
+        await withTimeout(
+          fbSdk.update(roomRef(session.roomId), partial.updates),
+          RTDB_TIMEOUT_MS,
+          'Syncing changes'
+        );
+      } catch (firstErr) {
+        if (
+          /permission_denied|permission-denied/i.test(`${firstErr?.code || ''} ${firstErr?.message || ''}`) &&
+          session.auth &&
+          session.auth.adultHash
+        ) {
+          await syncAdultUidAccess(session.roomId, session.auth.adultHash);
+          await withTimeout(
+            fbSdk.update(roomRef(session.roomId), partial.updates),
+            RTDB_TIMEOUT_MS,
+            'Syncing changes'
+          );
+        } else {
+          throw firstErr;
+        }
+      }
 
-          const merged = {
-            auth: remote.auth || session.auth,
-            tracker: normalizeTracker(remote.tracker || makeBlankTracker())
-          };
-          if (!hasDayMut) applyAutoDayIfNeeded(merged.tracker);
-          roomQ.forEach(item => applyMutationToState(merged, item.mut));
+      partial.addedKeys.forEach(([kidKey, txId, key]) => setKnownRtdbTxKey(session.roomId, kidKey, txId, key));
+      succeeded = true;
+      queueRetryAttempt = 0;
+      clearQueueRetry();
 
-          const nextRoom = {
-            ...remote,
-            updatedAt: Date.now(),
-            tracker: merged.tracker
-          };
-          if (remote.auth) {
-            const adultPasswordChanged = merged.auth && merged.auth.adultHash !== remote.auth.adultHash;
-            let nextAdultUids = adultPasswordChanged ? {} : { ...(remote.adultUids || {}) };
-            if (uid && merged.auth && merged.auth.adultHash) {
-              nextAdultUids[uid] = merged.auth.adultHash;
+      const remainingAll = getQueue().filter(item => !flushedIds.has(item.mutId));
+      setQueue(remainingAll);
+      saveSession();
+      render();
+
+      const newlyQueuedForRoom = remainingAll.filter(item => item.roomId === session.roomId);
+      if (!newlyQueuedForRoom.length) {
+        setStatus(`Room ${session.roomId} • Adult View (Live)`, 'live');
+        maybeCreateDailySnapshot();
+      }
+    } else {
+      const hasDayMut = roomQ.some(i => i.mut.type === 'SET_DAY' || i.mut.type === 'UPDATE_SETTINGS');
+
+      const txResult = await withTimeout(
+        fbSdk.runTransaction(
+          roomRef(session.roomId),
+          (remote) => {
+            if (remote === null) return remote;
+            if (!remote.auth && !remote.tracker) return; // abort
+
+            const merged = {
+              auth: remote.auth || session.auth,
+              tracker: normalizeTracker(remote.tracker || makeBlankTracker())
+            };
+            if (!hasDayMut) applyAutoDayIfNeeded(merged.tracker);
+            roomQ.forEach(item => applyMutationToState(merged, item.mut));
+
+            const nextRoom = {
+              ...remote,
+              updatedAt: Date.now(),
+              tracker: trackerForRtdb(merged.tracker)
+            };
+            if (remote.auth) {
+              const adultPasswordChanged = merged.auth && merged.auth.adultHash !== remote.auth.adultHash;
+              let nextAdultUids = adultPasswordChanged ? {} : { ...(remote.adultUids || {}) };
+              if (uid && merged.auth && merged.auth.adultHash) {
+                nextAdultUids[uid] = merged.auth.adultHash;
+              }
+              nextRoom.auth = merged.auth;
+              if (Object.keys(nextAdultUids).length) {
+                nextRoom.adultUids = nextAdultUids;
+              }
             }
-            nextRoom.auth = merged.auth;
-            if (Object.keys(nextAdultUids).length) {
-              nextRoom.adultUids = nextAdultUids;
-            }
-          }
-          return nextRoom;
-        },
-        { applyLocally: false }
-      ),
-      RTDB_TIMEOUT_MS,
-      'Saving room changes'
-    );
+            return nextRoom;
+          },
+          { applyLocally: false }
+        ),
+        RTDB_TIMEOUT_MS,
+        'Saving room changes'
+      );
 
-    const finalVal = txResult.snapshot.val();
-    if (!txResult.committed || !finalVal || (!finalVal.auth && !finalVal.tracker)) {
-      throw new Error('Room missing or transaction aborted');
-    }
+      const finalVal = txResult.snapshot.val();
+      if (!txResult.committed || !finalVal || (!finalVal.auth && !finalVal.tracker)) {
+        throw new Error('Room missing or transaction aborted');
+      }
 
-    succeeded = true;
+      succeeded = true;
+      queueRetryAttempt = 0;
+      clearQueueRetry();
 
-    const remainingAll = getQueue().filter(item => !flushedIds.has(item.mutId));
-    setQueue(remainingAll);
+      const remainingAll = getQueue().filter(item => !flushedIds.has(item.mutId));
+      setQueue(remainingAll);
 
-    const committedState = {
-      auth: finalVal.auth || session.auth,
-      tracker: normalizeTracker(finalVal.tracker || makeBlankTracker())
-    };
-    const newlyQueuedForRoom = remainingAll.filter(item => item.roomId === session.roomId);
-    newlyQueuedForRoom.forEach(item => applyMutationToState(committedState, item.mut));
+      recordTxRtdbKeys(session.roomId, finalVal.tracker);
+      const committedState = {
+        auth: finalVal.auth || session.auth,
+        tracker: normalizeTracker(finalVal.tracker || makeBlankTracker())
+      };
+      const newlyQueuedForRoom = remainingAll.filter(item => item.roomId === session.roomId);
+      newlyQueuedForRoom.forEach(item => applyMutationToState(committedState, item.mut));
 
-    session.auth = committedState.auth;
-    session.tracker = committedState.tracker;
-    latestRoomSnapshots = finalVal.snapshots || latestRoomSnapshots;
-    latestRoomAlerts = finalVal.alerts || latestRoomAlerts;
-    saveSession();
-    render();
+      session.auth = committedState.auth;
+      session.tracker = committedState.tracker;
+      latestRoomSnapshots = finalVal.snapshots || latestRoomSnapshots;
+      latestRoomAlerts = finalVal.alerts || latestRoomAlerts;
+      saveSession();
+      render();
 
-    if (!newlyQueuedForRoom.length) {
-      setStatus(`Room ${session.roomId} • Adult View (Live)`, 'live');
-      maybeCreateDailySnapshot();
+      if (!newlyQueuedForRoom.length) {
+        setStatus(`Room ${session.roomId} • Adult View (Live)`, 'live');
+        maybeCreateDailySnapshot();
+      }
     }
   } catch (err) {
     console.error('[RTDB] flushQueue failed:', err);
@@ -1641,10 +2227,14 @@ async function flushQueue() {
     setStatus(
       terminal
         ? `Room ${session.roomId} • Save blocked: ${detail}`
-        : `Room ${session.roomId} • Queued (${pendingCount}) • ${detail}`,
+        : `Room ${session.roomId} • Offline/Retrying (${pendingCount} queued)`,
       terminal ? 'err' : 'warn'
     );
-    if (terminal) toast('Save error: ' + detail);
+    if (terminal) {
+      toast('Save error: ' + detail);
+    } else {
+      scheduleQueueRetry();
+    }
   } finally {
     isFlushing = false;
     if (succeeded && session && getQueue().some(i => i.roomId === session.roomId)) {
@@ -1676,10 +2266,10 @@ function startRealtimeSync() {
   const activeRoomId = session.roomId;
 
   ensureFirebaseAuth().finally(() => {
-    if (!session || session.roomId !== activeRoomId) return;
+    if (!session || session.roomId !== activeRoomId || !fbSdk || !db) return;
     stopRealtimeSync();
 
-    unsubscribeRoom = onValue(
+    unsubscribeRoom = fbSdk.onValue(
       roomRef(activeRoomId),
       (snapshot) => {
         if (!session || session.roomId !== activeRoomId) return;
@@ -1699,6 +2289,7 @@ function startRealtimeSync() {
         const prevTxIds = knownTxIds;
         const prevBannerText = knownBannerText;
         const prevAlerts = knownAlertIds;
+        recordTxRtdbKeys(activeRoomId, data.tracker);
         const incomingTracker = normalizeTracker(data.tracker || makeBlankTracker());
         const autoChanged = applyAutoDayIfNeeded(incomingTracker);
 
@@ -1786,13 +2377,14 @@ function startRealtimeSync() {
         if (!session || session.roomId !== activeRoomId) return;
         const detail = formatFirebaseError(err);
         const pendingCount = getQueue().filter(i => i.roomId === activeRoomId).length;
+        const terminal = isTerminalFirebaseError(err);
         setStatus(
           pendingCount
-            ? `Room ${activeRoomId} • Sync error (${pendingCount} queued): ${detail}`
-            : `Room ${activeRoomId} • Sync error: ${detail}`,
-          'err'
+            ? `Room ${activeRoomId} • Offline/Retrying (${pendingCount} queued)`
+            : (terminal ? `Room ${activeRoomId} • Sync error: ${detail}` : `Room ${activeRoomId} • Reconnecting...`),
+          terminal ? 'err' : 'warn'
         );
-        toast('Live sync error: ' + detail);
+        if (terminal) toast('Live sync error: ' + detail);
       }
     );
   });
@@ -1800,6 +2392,18 @@ function startRealtimeSync() {
 
 async function pullTrackerFromCloud(showMsg) {
   if (!session) return;
+  if (navigator.onLine === false) {
+    const pendingCount = getQueue().filter(i => i.roomId === session.roomId).length;
+    setStatus(
+      pendingCount
+        ? `Room ${session.roomId} • Offline (${pendingCount} queued)`
+        : `Room ${session.roomId} • Offline (Cached)`,
+      'warn'
+    );
+    updateOfflineBanner();
+    if (showMsg) toast('You are offline — showing cached trip data');
+    return;
+  }
   setStatus(`Syncing ${session.roomId}...`, 'warn');
   try {
     if (session.role === 'adult') await flushQueue();
@@ -1817,6 +2421,7 @@ async function pullTrackerFromCloud(showMsg) {
       );
       return;
     }
+    recordTxRtdbKeys(session.roomId, data.tracker);
     const incomingTracker = normalizeTracker(data.tracker || makeBlankTracker());
     const autoChanged = applyAutoDayIfNeeded(incomingTracker);
 
@@ -1848,13 +2453,14 @@ async function pullTrackerFromCloud(showMsg) {
     console.error('[RTDB] pullTrackerFromCloud failed:', err);
     const detail = formatFirebaseError(err);
     const pendingCount = getQueue().filter(i => i.roomId === session.roomId).length;
+    const terminal = isTerminalFirebaseError(err);
     setStatus(
       pendingCount
-        ? `Room ${session.roomId} • Queued (${pendingCount}) • ${detail}`
-        : `Room ${session.roomId} • Error: ${detail}`,
-      'err'
+        ? `Room ${session.roomId} • Offline/Retrying (${pendingCount} queued)`
+        : (terminal ? `Room ${session.roomId} • Error: ${detail}` : `Room ${session.roomId} • Offline (Cached)`),
+      terminal ? 'err' : 'warn'
     );
-    if (showMsg || isTerminalFirebaseError(err)) {
+    if (showMsg || terminal) {
       toast('Sync error: ' + detail);
     }
   }
@@ -1863,6 +2469,7 @@ async function pullTrackerFromCloud(showMsg) {
 function lockApp(prefillRoom, reason) {
   const prevRoomId = session ? session.roomId : null;
   const wasAdult = session && session.role === 'adult';
+  clearQueueRetry();
   stopRealtimeSync();
   if (wasAdult && prevRoomId) {
     revokeAdultUidAccess(prevRoomId);
@@ -1916,6 +2523,7 @@ async function handleJoinRoomViaServer(roomId, password) {
   if (!payload || !payload.role || !payload.tracker) {
     throw new Error('Unexpected response from server verification.');
   }
+  recordTxRtdbKeys(roomId, payload.tracker);
   const tracker = normalizeTracker(payload.tracker);
   const autoChanged = applyAutoDayIfNeeded(tracker);
   session = {
@@ -1971,6 +2579,7 @@ async function handleJoinRoom(roomId, password) {
     await revokeAdultUidAccess(roomId);
   }
 
+  recordTxRtdbKeys(roomId, data.tracker);
   const tracker = normalizeTracker(data.tracker || makeBlankTracker());
   const autoChanged = applyAutoDayIfNeeded(tracker);
   session = { roomId, role, auth: data.auth, tracker };
@@ -1997,6 +2606,7 @@ async function handleCreateRoom(roomId, adultPass, kidPass) {
   if (!roster.length) throw new Error('Add at least one kid.');
 
   const user = await ensureFirebaseAuth();
+  if (!fbSdk || !db) throw new Error('Connect to the internet to create a new room.');
 
   let checkSnap;
   try {
@@ -2025,6 +2635,8 @@ async function handleCreateRoom(roomId, adultPass, kidPass) {
   const totalDays = Math.max(1, Number(document.getElementById('createDays').value) || 6);
   const dailyAllowance = parseNonNegNumber(document.getElementById('createDaily').value, 25);
   const tripStartDate = document.getElementById('createStartDate').value || '';
+  const selectedTz = document.getElementById('createTimeZone')?.value || getDeviceTimeZone();
+  const timeZone = isValidTimeZone(selectedTz) ? selectedTz : getDeviceTimeZone();
   const kids = {};
   const kidOrder = [];
   roster.forEach((entry, idx) => {
@@ -2033,30 +2645,32 @@ async function handleCreateRoom(roomId, adultPass, kidPass) {
     kids[id] = { id, name: entry.name, dailyAllowance: entry.dailyAllowance, transactions: [] };
   });
 
-  const tracker = {
+  const tracker = normalizeTracker({
     tripName: document.getElementById('createTripName').value.trim() || 'Vacation Allowance',
     tripIcon: pickerState.create.icon || '✈️',
     accentColor: pickerState.create.color || 'sky',
     currency: document.getElementById('createCurrency').value || '$',
     budgetMode: document.getElementById('createBudgetMode').value === 'lump' ? 'lump' : 'daily',
     allowBorrow: document.getElementById('createAllowBorrow').checked,
+    allowNegative: document.getElementById('createAllowNegative')?.checked !== false,
     dailyAllowance,
     totalDays,
-    currentDay: computeAutoDay(tripStartDate, totalDays) || 1,
+    currentDay: computeAutoDay(tripStartDate, totalDays, timeZone) || 1,
     tripStartDate,
     dayOverrideDate: '',
+    timeZone,
     fcmVapidKey: '',
     kidOrder,
     kids
-  };
+  });
 
-  const initialPayload = { updatedAt: Date.now(), auth, tracker };
+  const initialPayload = { updatedAt: Date.now(), auth, tracker: trackerForRtdb(tracker) };
   if (user) {
     initialPayload.adultUids = { [user.uid]: auth.adultHash };
   }
 
   try {
-    await withTimeout(set(roomRef(roomId), initialPayload), RTDB_TIMEOUT_MS, 'Creating room');
+    await withTimeout(fbSdk.set(roomRef(roomId), initialPayload), RTDB_TIMEOUT_MS, 'Creating room');
   } catch (err) {
     console.error('[RTDB] handleCreateRoom write failed:', err);
     throw new Error('Could not create room: ' + formatFirebaseError(err));
@@ -2080,14 +2694,30 @@ function enterUnlockedApp() {
   document.getElementById('authGate').classList.add('hidden');
   document.getElementById('appShell').classList.remove('hidden');
   const roleLabel = session.role === 'adult' ? 'Adult View' : 'Kid View';
-  setStatus(`Room ${session.roomId} • ${roleLabel}`, 'live');
+  const offline = navigator.onLine === false;
+  const pendingCount = getQueue().filter(i => i.roomId === session.roomId).length;
+  if (offline) {
+    setStatus(
+      pendingCount
+        ? `Room ${session.roomId} • Offline (${pendingCount} queued)`
+        : `Room ${session.roomId} • Offline (Cached)`,
+      'warn'
+    );
+  } else {
+    setStatus(`Room ${session.roomId} • ${roleLabel}`, 'live');
+  }
+  requestPersistentStorage();
+  updateOfflineBanner();
+  renderInstallUi();
   updateNotifUi();
   renderRemoteBanner();
   renderAlertsBanner();
   render(true);
-  startRealtimeSync();
-  if (session.role === 'adult') flushQueue();
-  registerFcmIfConfigured(false);
+  if (!offline) {
+    startRealtimeSync();
+    if (session.role === 'adult') flushQueue();
+    registerFcmIfConfigured(false);
+  }
 }
 
 function calcStats(kidKey) {
@@ -2168,9 +2798,11 @@ function checkSplitValidation(totalCents, selectedKids) {
   const shares = getSplitShares(totalCents, selectedKids);
   const isLump = session.tracker.budgetMode === 'lump';
   const allowBorrow = session.tracker.allowBorrow !== false;
+  const allowNegative = session.tracker.allowNegative !== false;
   const nextDay = session.tracker.currentDay + 1;
 
-  const over = [];
+  const overBlocked = [];
+  const overApprove = [];
   const blocked = [];
   const borrows = [];
 
@@ -2179,9 +2811,15 @@ function checkSplitValidation(totalCents, selectedKids) {
     const st = calcStats(kKey);
     const name = session.tracker.kids[kKey].name;
     const availCents = toCents(st.availableToday);
+    const remCents = toCents(st.totalRemaining);
 
-    if (share > toCents(st.totalRemaining)) {
-      over.push(`${name} (${fmt(st.totalRemaining)} left)`);
+    if (share > remCents) {
+      if (!allowNegative) {
+        overBlocked.push(`${name} (${fmt(st.totalRemaining)} left)`);
+      } else {
+        const newBal = fromCents(remCents - share);
+        overApprove.push(`${name} goes to ${fmt(newBal)}`);
+      }
     } else if (!isLump && share > availCents) {
       if (!allowBorrow) {
         blocked.push(`${name} (${fmt(Math.max(0, st.availableToday))} today)`);
@@ -2198,11 +2836,15 @@ function checkSplitValidation(totalCents, selectedKids) {
     }
   });
 
-  if (over.length) {
-    return { valid: false, status: 'exceeds', shares, message: `Exceeds total trip remaining for ${over.join(', ')}.` };
+  if (overBlocked.length) {
+    return { valid: false, status: 'exceeds', shares, message: `Negative balances are turned off. Exceeds trip total for ${overBlocked.join(', ')}.` };
   }
   if (blocked.length) {
     return { valid: false, status: 'exceeds', shares, message: `Borrowing ahead is turned off. Exceeds today's balance for ${blocked.join(', ')}.` };
+  }
+  if (overApprove.length) {
+    const parts = [...overApprove, ...borrows];
+    return { valid: true, status: 'over_approve', shares, message: `Over trip budget: ${parts.join('; ')}. Adult approve?` };
   }
   if (borrows.length) {
     return { valid: true, status: 'borrow', shares, message: `${borrows.join('; ')}. Adult approve?` };
@@ -2238,7 +2880,7 @@ function renderSummary(filterKey) {
       </summary>
       <div class="summary-grid">
         <div class="stat-box"><div class="stat-label">Total Spent</div><div class="stat-val" style="font-size:1.1rem;">${fmt(fromCents(totalSpent))}</div></div>
-        <div class="stat-box"><div class="stat-label">Carry-Home Left</div><div class="stat-val pos" style="font-size:1.1rem;">${fmt(fromCents(totalLeft))}</div></div>
+        <div class="stat-box"><div class="stat-label">${totalLeft < 0 ? 'Over Budget' : 'Carry-Home Left'}</div><div class="stat-val ${totalLeft < 0 ? 'over' : 'pos'}" style="font-size:1.1rem;">${fmt(fromCents(totalLeft))}</div></div>
         <div class="stat-box"><div class="stat-label">⭐ Bonuses</div><div class="stat-val" style="font-size:1.1rem; color:var(--green);">+${fmt(fromCents(totalBonus))}</div></div>
         <div class="stat-box"><div class="stat-label">🎁 Gifts / Cash</div><div class="stat-val" style="font-size:1.1rem; color:var(--purple);">+${fmt(fromCents(totalGift))}</div></div>
       </div>
@@ -2282,7 +2924,8 @@ function renderHistory(filterKey, isAdult) {
                 ${t.type === 'bonus' ? '<span class="badge badge-bonus">⭐ Bonus</span>' : ''}
                 ${t.type === 'gift' ? '<span class="badge badge-gift">🎁 Gift</span>' : ''}
                 ${t.splitGroupId ? '<span class="badge badge-split">Split</span>' : ''}
-                ${t.borrowed ? '<span class="badge badge-borrow">Borrowed</span>' : ''}
+                ${t.overBudget ? '<span class="badge badge-over">Over Budget</span>' : ''}
+                ${!t.overBudget && t.borrowed ? '<span class="badge badge-borrow">Borrowed</span>' : ''}
               </div>
               <div style="font-size:0.74rem; color:var(--muted);">Day ${esc(t.day || session.tracker.currentDay)}${t.timeLabel ? ' • ' + esc(t.timeLabel) : ''}</div>
             </div>
@@ -2308,6 +2951,7 @@ function evaluateForm() {
   if (!amtEl || !btnEl || !alertEl || !checkEl) return;
 
   const amtCents = toCents(amtEl.value);
+  alertEl.classList.remove('over-box');
   if (uiState.entryMode !== 'spend') {
     alertEl.classList.add('hidden');
     btnEl.disabled = amtCents <= 0;
@@ -2319,14 +2963,27 @@ function evaluateForm() {
   const remCents = toCents(st.totalRemaining);
   const isLump = session.tracker.budgetMode === 'lump';
   const allowBorrow = session.tracker.allowBorrow !== false;
+  const allowNegative = session.tracker.allowNegative !== false;
   const needsBorrow = !isLump && amtCents > 0 && amtCents > availCents;
-  const exceedsCap = amtCents > remCents;
+  const exceedsCap = amtCents > 0 && amtCents > remCents;
 
   if (exceedsCap) {
     alertEl.classList.remove('hidden');
-    document.getElementById('borrowMsg').textContent = `Exceeds total trip remaining (${fmt(st.totalRemaining)}).`;
-    checkEl.classList.add('hidden');
-    btnEl.disabled = true;
+    alertEl.classList.add('over-box');
+    if (!allowNegative) {
+      document.getElementById('borrowMsg').textContent = `Exceeds total trip remaining (${fmt(st.totalRemaining)}). Enable negative balances in Room settings to allow.`;
+      checkEl.classList.add('hidden');
+      btnEl.disabled = true;
+    } else {
+      const newBal = fromCents(remCents - amtCents);
+      const overBy = fromCents(amtCents - Math.max(0, remCents));
+      const msg = remCents > 0
+        ? `Exceeds remaining ${fmt(st.totalRemaining)} by ${fmt(overBy)} → balance goes to ${fmt(newBal)}. Adult approve?`
+        : `Already over budget → balance will go to ${fmt(newBal)}. Adult approve?`;
+      document.getElementById('borrowMsg').textContent = msg;
+      checkEl.classList.remove('hidden');
+      btnEl.disabled = !checkEl.checked;
+    }
   } else if (needsBorrow && !allowBorrow) {
     alertEl.classList.remove('hidden');
     document.getElementById('borrowMsg').textContent = `Borrowing ahead is turned off. Available today: ${fmt(Math.max(0, st.availableToday))}.`;
@@ -2363,6 +3020,7 @@ function evaluateSplitForm() {
   const selectedKids = getSelectedSplitKids();
   const totalCents = toCents(amtEl.value);
   const check = checkSplitValidation(totalCents, selectedKids);
+  alertEl.classList.remove('over-box');
 
   if (check.status === 'nokids') {
     hintEl.textContent = check.message;
@@ -2383,9 +3041,16 @@ function evaluateSplitForm() {
 
   if (check.status === 'exceeds') {
     alertEl.classList.remove('hidden');
+    alertEl.classList.add('over-box');
     msgEl.textContent = check.message;
     checkEl.classList.add('hidden');
     btnEl.disabled = true;
+  } else if (check.status === 'over_approve') {
+    alertEl.classList.remove('hidden');
+    alertEl.classList.add('over-box');
+    msgEl.textContent = check.message;
+    checkEl.classList.remove('hidden');
+    btnEl.disabled = !checkEl.checked;
   } else if (check.status === 'borrow') {
     alertEl.classList.remove('hidden');
     msgEl.textContent = check.message;
@@ -2404,7 +3069,10 @@ function evaluateKidCalc() {
   if (!input || !out || uiState.activeTab === 'all') return;
 
   pendingKidBorrow = null;
-  if (reqBtn) reqBtn.classList.add('hidden');
+  if (reqBtn) {
+    reqBtn.classList.add('hidden');
+    reqBtn.textContent = '🙋 Ask Parent to Borrow Ahead';
+  }
 
   const priceCents = toCents(input.value);
   if (priceCents <= 0) {
@@ -2418,6 +3086,7 @@ function evaluateKidCalc() {
   const remCents = toCents(st.totalRemaining);
   const isLump = session.tracker.budgetMode === 'lump';
   const allowBorrow = session.tracker.allowBorrow !== false;
+  const allowNegative = session.tracker.allowNegative !== false;
 
   if (priceCents <= availCents) {
     const leftToday = fromCents(availCents - priceCents);
@@ -2446,13 +3115,32 @@ function evaluateKidCalc() {
       kidKey: uiState.activeTab,
       kidName: session.tracker.kids[uiState.activeTab]?.name || 'Kid',
       amount: fromCents(priceCents),
-      borrowAmount: fromCents(borrowCents)
+      borrowAmount: fromCents(borrowCents),
+      note: '',
+      isOverBudget: false
     };
     if (reqBtn && getEffectiveFeatures().enableBorrowRequests) reqBtn.classList.remove('hidden');
   } else {
-    const shortBy = fromCents(priceCents - Math.max(0, remCents));
+    const shortByCents = priceCents - Math.max(0, remCents);
+    const newBal = fromCents(remCents - priceCents);
     out.className = 'calc-result over';
-    out.textContent = `Not enough left—that's ${fmt(shortBy)} over your remaining trip total (${fmt(st.totalRemaining)}).`;
+    if (allowNegative) {
+      out.textContent = `That's ${fmt(fromCents(shortByCents))} over your trip total (balance would be ${fmt(newBal)}). Ask a parent if you can go over!`;
+      pendingKidBorrow = {
+        kidKey: uiState.activeTab,
+        kidName: session.tracker.kids[uiState.activeTab]?.name || 'Kid',
+        amount: fromCents(priceCents),
+        borrowAmount: fromCents(shortByCents),
+        note: 'Over trip budget',
+        isOverBudget: true
+      };
+      if (reqBtn && getEffectiveFeatures().enableBorrowRequests) {
+        reqBtn.textContent = '🙋 Ask Parent to Go Over Budget';
+        reqBtn.classList.remove('hidden');
+      }
+    } else {
+      out.textContent = `Not enough left—that's ${fmt(fromCents(shortByCents))} over your remaining trip total (${fmt(st.totalRemaining)}).`;
+    }
   }
 }
 
@@ -2559,6 +3247,10 @@ function render(force) {
     view.innerHTML = order.map(kKey => {
       const st = calcStats(kKey);
       const pct = calcProgressPct(st);
+      const isOver = st.totalRemaining < 0;
+      const availLabel = isOver ? 'Over Budget' : (isLump ? 'Available Now' : (st.availableToday < 0 ? 'Borrowed Ahead' : 'Available Today'));
+      const availCls = isOver ? 'over' : (st.availableToday < 0 ? 'neg' : 'pos');
+      const availText = isOver ? fmt(st.totalRemaining) : fmt(Math.abs(st.availableToday));
       return `
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px;">
@@ -2570,12 +3262,12 @@ function render(force) {
           </div>
           <div class="hero-grid">
             <div class="stat-box">
-              <div class="stat-label">${isLump ? 'Available Now' : (st.availableToday < 0 ? 'Borrowed Ahead' : 'Available Today')}</div>
-              <div class="stat-val ${st.availableToday < 0 ? 'neg' : 'pos'}">${fmt(Math.abs(st.availableToday))}</div>
+              <div class="stat-label">${availLabel}</div>
+              <div class="stat-val ${availCls}">${availText}</div>
             </div>
             <div class="stat-box">
-              <div class="stat-label">Total Trip Left</div>
-              <div class="stat-val">${fmt(st.totalRemaining)}</div>
+              <div class="stat-label">${isOver ? 'Trip Balance' : 'Total Trip Left'}</div>
+              <div class="stat-val ${isOver ? 'over' : ''}">${fmt(st.totalRemaining)}</div>
             </div>
           </div>
           <div class="progress-wrap"><div class="progress-fill ${progressClass(pct)}" style="width:${pct}%"></div></div>
@@ -2601,6 +3293,7 @@ function render(force) {
     const st = calcStats(activeKey);
     const pct = calcProgressPct(st);
     const mode = uiState.entryMode;
+    const isOver = st.totalRemaining < 0;
 
     const kidCalcCardHtml = !effFeatures.enableKidCalculator ? '' : `
       <div class="card">
@@ -2610,11 +3303,18 @@ function render(force) {
         <button type="button" id="kidBorrowReqBtn" class="secondary-btn hidden" data-action="send-borrow-req" style="margin-top:8px;">🙋 Ask Parent to Borrow Ahead</button>
       </div>`;
 
+    const heroClass = isOver ? 'over' : (st.availableToday < 0 ? 'borrowed' : '');
+    const heroLabel = isOver
+      ? `${esc(activeName)}, you are over your trip budget`
+      : (st.availableToday < 0 ? 'Borrowed from future days' : `${esc(activeName)}, you have this much to spend${isLump ? '' : ' today'}!`);
+    const heroColor = isOver ? 'var(--red)' : (st.availableToday < 0 ? 'var(--amber)' : 'var(--green)');
+    const heroVal = isOver ? fmt(st.totalRemaining) : fmt(Math.abs(st.availableToday));
+
     const kidHeroHtml = isAdult ? '' : `
-      <div class="kid-hero ${st.availableToday < 0 ? 'borrowed' : ''}">
-        <div class="kid-hero-label">${st.availableToday < 0 ? 'Borrowed from future days' : `${esc(activeName)}, you have this much to spend${isLump ? '' : ' today'}!`}</div>
-        <div class="kid-hero-val" style="color:${st.availableToday < 0 ? 'var(--amber)' : 'var(--green)'};">${fmt(Math.abs(st.availableToday))}</div>
-        <div style="font-size:0.78rem; color:var(--muted);">Total left for the trip: <strong style="color:var(--text);">${fmt(st.totalRemaining)}</strong></div>
+      <div class="kid-hero ${heroClass}">
+        <div class="kid-hero-label">${heroLabel}</div>
+        <div class="kid-hero-val" style="color:${heroColor};">${heroVal}</div>
+        <div style="font-size:0.78rem; color:var(--muted);">${isOver ? 'Trip balance:' : 'Total left for the trip:'} <strong style="color:${isOver ? 'var(--red)' : 'var(--text)'};">${fmt(st.totalRemaining)}</strong></div>
       </div>
       ${kidCalcCardHtml}`;
 
@@ -2646,6 +3346,10 @@ function render(force) {
         </form>
       </div>`;
 
+    const walletAvailLabel = isOver ? 'Over Budget' : (isLump ? 'Available Now' : (st.availableToday < 0 ? 'Borrowed Ahead' : 'Available Today'));
+    const walletAvailCls = isOver ? 'over' : (st.availableToday < 0 ? 'neg' : 'pos');
+    const walletAvailText = isOver ? fmt(st.totalRemaining) : fmt(Math.abs(st.availableToday));
+
     view.innerHTML = `
       ${kidHeroHtml}
       <div class="card">
@@ -2658,12 +3362,12 @@ function render(force) {
         </div>
         <div class="hero-grid">
           <div class="stat-box">
-            <div class="stat-label">${isLump ? 'Available Now' : (st.availableToday < 0 ? 'Borrowed Ahead' : 'Available Today')}</div>
-            <div class="stat-val ${st.availableToday < 0 ? 'neg' : 'pos'}">${fmt(Math.abs(st.availableToday))}</div>
+            <div class="stat-label">${walletAvailLabel}</div>
+            <div class="stat-val ${walletAvailCls}">${walletAvailText}</div>
           </div>
           <div class="stat-box">
-            <div class="stat-label">Total Trip Left</div>
-            <div class="stat-val">${fmt(st.totalRemaining)}</div>
+            <div class="stat-label">${isOver ? 'Trip Balance' : 'Total Trip Left'}</div>
+            <div class="stat-val ${isOver ? 'over' : ''}">${fmt(st.totalRemaining)}</div>
           </div>
         </div>
         <div class="progress-wrap"><div class="progress-fill ${progressClass(pct)}" style="width:${pct}%"></div></div>
@@ -2720,13 +3424,20 @@ async function handleTxSubmit(e) {
   const st = calcStats(kKey);
   const isLump = session.tracker.budgetMode === 'lump';
   const allowBorrow = session.tracker.allowBorrow !== false;
+  const allowNegative = session.tracker.allowNegative !== false;
+  const exceedsCap = amtCents > toCents(st.totalRemaining);
 
   if (uiState.entryMode === 'spend') {
-    if (amtCents > toCents(st.totalRemaining)) {
-      toast(`Exceeds remaining trip budget (${fmt(st.totalRemaining)})`);
-      return;
-    }
-    if (!isLump && amtCents > toCents(st.availableToday)) {
+    if (exceedsCap) {
+      if (!allowNegative) {
+        toast(`Exceeds remaining trip budget (${fmt(st.totalRemaining)})`);
+        return;
+      }
+      if (!borrowCheck || !borrowCheck.checked) {
+        toast('Check adult approval to allow negative balance');
+        return;
+      }
+    } else if (!isLump && amtCents > toCents(st.availableToday)) {
       if (!allowBorrow) {
         toast('Borrowing ahead is turned off for this room');
         return;
@@ -2740,7 +3451,8 @@ async function handleTxSubmit(e) {
 
   const amt = fromCents(amtCents);
   const note = noteEl.value.trim();
-  const borrowed = !isLump && uiState.entryMode === 'spend' && amtCents > toCents(st.availableToday);
+  const overBudget = uiState.entryMode === 'spend' && exceedsCap;
+  const borrowed = !overBudget && !isLump && uiState.entryMode === 'spend' && amtCents > toCents(st.availableToday);
   const now = new Date();
   const tx = {
     id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
@@ -2750,7 +3462,8 @@ async function handleTxSubmit(e) {
     day: session.tracker.currentDay,
     timeLabel: now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
     createdAt: Date.now(),
-    borrowed
+    borrowed,
+    overBudget
   };
 
   amtEl.value = '';
@@ -2777,8 +3490,8 @@ async function handleSplitSubmit(e) {
     toast(check.message);
     return;
   }
-  if (check.status === 'borrow' && (!borrowCheck || !borrowCheck.checked)) {
-    toast('Check adult approval to borrow from future days');
+  if ((check.status === 'borrow' || check.status === 'over_approve') && (!borrowCheck || !borrowCheck.checked)) {
+    toast(check.status === 'over_approve' ? 'Check adult approval to go over trip budget' : 'Check adult approval to borrow from future days');
     return;
   }
 
@@ -2794,6 +3507,7 @@ async function handleSplitSubmit(e) {
   const entries = selectedKids.map((kKey, idx) => {
     const shareCents = check.shares[idx];
     const st = calcStats(kKey);
+    const overBudget = shareCents > toCents(st.totalRemaining);
     const tx = {
       id: `tx_${ts}_s${idx}`,
       type: 'spend',
@@ -2802,7 +3516,8 @@ async function handleSplitSubmit(e) {
       day: session.tracker.currentDay,
       timeLabel,
       createdAt: ts + idx,
-      borrowed: !isLump && shareCents > toCents(st.availableToday)
+      borrowed: !overBudget && !isLump && shareCents > toCents(st.availableToday),
+      overBudget
     };
     if (splitGroupId) tx.splitGroupId = splitGroupId;
     return { kidKey: kKey, tx };
@@ -2876,7 +3591,9 @@ document.getElementById('settingsForm').addEventListener('submit', async (e) => 
   const currentDay = Math.min(totalDays, Math.max(1, Number(document.getElementById('setCurrDay').value) || 1));
   const dailyAllowance = parseNonNegNumber(document.getElementById('setDaily').value, session.tracker.dailyAllowance);
   const tripStartDate = document.getElementById('setStartDate').value || '';
-  const dayOverrideDate = currentDay !== session.tracker.currentDay ? todayLocalStr() : session.tracker.dayOverrideDate;
+  const selectedTz = document.getElementById('setTimeZone')?.value || getEffectiveTimeZone(session.tracker);
+  const timeZone = isValidTimeZone(selectedTz) ? selectedTz : getEffectiveTimeZone(session.tracker);
+  const dayOverrideDate = currentDay !== session.tracker.currentDay ? todayLocalStr(timeZone) : session.tracker.dayOverrideDate;
 
   const fcmVapidKey = document.getElementById('setFcmVapidKey')
     ? document.getElementById('setFcmVapidKey').value.trim()
@@ -2898,11 +3615,13 @@ document.getElementById('settingsForm').addEventListener('submit', async (e) => 
     currency: document.getElementById('setCurrency').value || '$',
     budgetMode: document.getElementById('setBudgetMode').value === 'lump' ? 'lump' : 'daily',
     allowBorrow: document.getElementById('setAllowBorrow').checked,
+    allowNegative: document.getElementById('setAllowNegative')?.checked !== false,
     dailyAllowance,
     totalDays,
     currentDay,
     tripStartDate,
     dayOverrideDate,
+    timeZone,
     fcmVapidKey,
     bannerText,
     bannerIcon,
@@ -3109,6 +3828,7 @@ document.addEventListener('click', async (e) => {
     document.getElementById('gateError').classList.add('hidden');
     if (gateMode === 'create') {
       renderPickers('create');
+      populateTimeZoneSelect('createTimeZone', getDeviceTimeZone());
       const cRoster = document.getElementById('createRoster');
       if (cRoster && !cRoster.children.length) {
         populateRoster('create', [
@@ -3117,6 +3837,20 @@ document.addEventListener('click', async (e) => {
         ]);
       }
     }
+    return;
+  }
+
+  if (action === 'pwa-install') {
+    await triggerPwaInstall();
+    return;
+  }
+  if (action === 'dismiss-pwa-install') {
+    try { localStorage.setItem(INSTALL_DISMISS_KEY, '1'); } catch (_) {}
+    renderInstallUi();
+    return;
+  }
+  if (action === 'close-ios-install') {
+    document.getElementById('iosInstallModal')?.classList.add('hidden');
     return;
   }
 
@@ -3289,10 +4023,13 @@ document.addEventListener('click', async (e) => {
     document.getElementById('setCurrency').value = t.currency || '$';
     document.getElementById('setBudgetMode').value = t.budgetMode || 'daily';
     document.getElementById('setAllowBorrow').checked = t.allowBorrow !== false;
+    const negCb = document.getElementById('setAllowNegative');
+    if (negCb) negCb.checked = t.allowNegative !== false;
     document.getElementById('setDaily').value = t.dailyAllowance;
     document.getElementById('setDays').value = t.totalDays;
     document.getElementById('setCurrDay').value = t.currentDay;
     document.getElementById('setStartDate').value = t.tripStartDate || '';
+    populateTimeZoneSelect('setTimeZone', getEffectiveTimeZone(t));
     document.getElementById('setNewAdultPass').value = '';
     document.getElementById('setNewKidPass').value = '';
     document.getElementById('backupBox').value = '';
@@ -3323,6 +4060,7 @@ document.addEventListener('click', async (e) => {
     })));
     renderSecurityDiagnostics();
     updateNotifUi();
+    renderInstallUi();
     renderSnapshotList();
     document.getElementById('settingsModal').classList.remove('hidden');
   } else if (action === 'close-settings') {
@@ -3345,21 +4083,55 @@ document.addEventListener('click', async (e) => {
   }
 });
 
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  renderInstallUi();
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  renderInstallUi();
+});
+
 window.addEventListener('online', () => {
+  updateOfflineBanner();
+  queueRetryAttempt = 0;
+  clearQueueRetry();
   if (session) {
     flushQueue();
     startRealtimeSync();
+    pullTrackerFromCloud(false);
+  }
+});
+
+window.addEventListener('offline', () => {
+  clearQueueRetry();
+  updateOfflineBanner();
+  if (session) {
+    const pendingCount = getQueue().filter(i => i.roomId === session.roomId).length;
+    setStatus(
+      pendingCount
+        ? `Room ${session.roomId} • Offline (${pendingCount} queued)`
+        : `Room ${session.roomId} • Offline (Cached)`,
+      'warn'
+    );
   }
 });
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
-    refreshRemoteConfig(false);
+    updateOfflineBanner();
+    if (navigator.onLine !== false) {
+      refreshRemoteConfig(false);
+    }
     if (session) {
       const autoChanged = applyAutoDayIfNeeded(session.tracker);
       if (autoChanged) persistAutoDayIfAdult(true);
-      pullTrackerFromCloud(false);
-      if (!unsubscribeRoom) startRealtimeSync();
+      if (navigator.onLine !== false) {
+        pullTrackerFromCloud(false);
+        if (!unsubscribeRoom) startRealtimeSync();
+      }
     }
   }
 });
@@ -3380,33 +4152,64 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
     .catch(() => {});
 }
 
+function hydrateBootSession(parsed) {
+  if (!parsed || !parsed.roomId || !parsed.role || !parsed.tracker) return false;
+  const tracker = normalizeTracker(parsed.tracker);
+  const autoChanged = applyAutoDayIfNeeded(tracker);
+  session = { roomId: parsed.roomId, role: parsed.role, auth: parsed.auth, tracker };
+  knownTxIds = snapshotAllTxIds(tracker);
+  knownBannerText = (tracker.bannerText || '').trim();
+  saveSession();
+  enterUnlockedApp();
+  if (navigator.onLine !== false) {
+    if (session.role === 'adult' && session.auth && session.auth.adultHash) {
+      syncAdultUidAccess(session.roomId, session.auth.adultHash);
+    }
+    if (autoChanged) persistAutoDayIfAdult(true);
+    pullTrackerFromCloud(false);
+  }
+  return true;
+}
+
 loadUiState();
 loadNotifPref();
+populateTimeZoneSelect('createTimeZone', getDeviceTimeZone());
 try { dismissedBannerText = sessionStorage.getItem('va_dismissed_banner') || ''; } catch (_) {}
-refreshRemoteConfig(false);
 const params = new URLSearchParams(location.search);
 const urlRoom = normalizeRoomId(params.get('room'));
 if (urlRoom) document.getElementById('gateRoomId').value = urlRoom;
 
+let bootedFromLocal = false;
 try {
   const raw = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(LEGACY_SESSION_KEY);
   if (raw) {
-    const parsed = JSON.parse(raw);
-    if (parsed && parsed.roomId && parsed.role && parsed.tracker) {
-      const tracker = normalizeTracker(parsed.tracker);
-      const autoChanged = applyAutoDayIfNeeded(tracker);
-      session = { roomId: parsed.roomId, role: parsed.role, auth: parsed.auth, tracker };
-      knownTxIds = snapshotAllTxIds(tracker);
-      knownBannerText = (tracker.bannerText || '').trim();
-      saveSession();
-      enterUnlockedApp();
-      if (session.role === 'adult' && session.auth && session.auth.adultHash) {
-        syncAdultUidAccess(session.roomId, session.auth.adultHash);
-      }
-      if (autoChanged) persistAutoDayIfAdult(true);
-      pullTrackerFromCloud(false);
-    }
+    bootedFromLocal = hydrateBootSession(JSON.parse(raw));
   }
 } catch (_) {
   lockApp(urlRoom || '');
+}
+
+// Recover session or offline queue from IndexedDB if iOS Safari evicted localStorage
+(async () => {
+  try {
+    const idbQueue = await idbGet(QUEUE_KEY);
+    if (Array.isArray(idbQueue) && idbQueue.length && !getQueue().length) {
+      setQueue(idbQueue);
+      if (session && session.role === 'adult' && navigator.onLine !== false) {
+        flushQueue();
+      }
+    }
+    if (!bootedFromLocal && !session) {
+      const idbSession = await idbGet(SESSION_KEY);
+      if (idbSession) {
+        hydrateBootSession(idbSession);
+      }
+    }
+  } catch (_) {}
+})();
+
+updateOfflineBanner();
+renderInstallUi();
+if (navigator.onLine !== false) {
+  refreshRemoteConfig(false);
 }

@@ -11,10 +11,11 @@ A lightweight, zero-build, mobile-first Progressive Web App (PWA) for tracking k
 ### 🔐 Role Auth, Anonymous Sessions & App Check
 * **Adult & Kid Roles:** Separate PBKDF2 (`100,000` iterations, legacy SHA-256 fallback) passwords paired with **Firebase Anonymous Auth** and room-scoped `adultUids` server-side enforcement. Locking out or switching to Kid View immediately revokes that device's server-side Adult write access; rotating the Adult password revokes other devices until re-verified.
 * **App Check (Fraud Defense / reCAPTCHA Enterprise):** Initializes `ReCaptchaEnterpriseProvider` before RTDB/Auth calls and includes an in-app **Verify App Check** diagnostic inside **⚙️ Room → Advanced & Diagnostics**.
-* **Kid View & Borrow Requests:** Read-only wallet view, *"Can I Afford It?"* calculator, animated `⭐ Bonus` celebrations, and a one-tap **🙋 Ask Parent to Borrow Ahead** alert button.
+* **Kid View, Borrow & Over-Budget Requests:** Read-only wallet view, *"Can I Afford It?"* calculator, animated `⭐ Bonus` celebrations, and one-tap **🙋 Ask Parent** alerts for borrowing ahead or going over the remaining trip budget (with optional negative balances enabled so kids can clear out their allowance on the last day).
 
-### ⚡ Real-Time Sync, In-App Controls & Cloud Snapshots
-* **Firebase v11 Modular SDK:** Live `onValue` sync, atomic `runTransaction` merges, offline `localStorage` mutation queue, and `sw.js` network-first PWA caching.
+### ⚡ Offline-First Real-Time Sync, Time Zones & Cloud Snapshots
+* **Offline-Resilient PWA & Conflict-Free Sync:** Cold-starts offline via `sw.js` stale-while-revalidate shell caching + cached Firebase v11 ESM modules, mirrors session & pending queue to **IndexedDB** (with `navigator.storage.persist()`), prompts for Home Screen install, auto-retries transient App Check/network hiccups with backoff, and syncs transactions via conflict-free ID-keyed multi-path `update()` writes.
+* **Per-Room Trip Time Zones & Negative Balances:** Pick each room's destination IANA time zone so automatic day rollover stays accurate anywhere in the world, and toggle **Allow negative balances** so parents can approve purchases that go over a kid's remaining trip budget (clearly highlighted in red).
 * **100% In-App Room Controls:** Customize trip icon, preset or custom hex accent color, live room announcement banner (dismissible on all devices), and per-room feature toggles right inside **⚙️ Room**.
 * **Per-Kid & Parent Notifications + FCM Push:** Tap **🔔** to enable alerts — kids pick their own name to receive only their own purchases, bonuses, gifts, and room banners, while parents receive all alerts (plus optional background FCM Web Push when the app is closed).
 * **Cloud Snapshots & JSON Backup:** Automatic daily checkpoints and pre-import/pre-settings safety snapshots stored in RTDB (retains last 10) with one-tap restore, alongside manual JSON export/import.
@@ -80,11 +81,13 @@ Anyone can fork this public repository and run their own free instance on GitHub
           "currency": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 6" },
           "budgetMode": { ".validate": "newData.val() === 'daily' || newData.val() === 'lump'" },
           "allowBorrow": { ".validate": "newData.isBoolean()" },
+          "allowNegative": { ".validate": "newData.isBoolean()" },
           "dailyAllowance": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000" },
           "totalDays": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 365" },
           "currentDay": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= newData.parent().child('totalDays').val()" },
           "tripStartDate": { ".validate": "newData.isString() && newData.val().length <= 20" },
           "dayOverrideDate": { ".validate": "newData.isString() && newData.val().length <= 20" },
+          "timeZone": { ".validate": "newData.isString() && newData.val().length <= 64" },
           "fcmVapidKey": { ".validate": "newData.isString() && newData.val().length <= 200" },
           "bannerText": { ".validate": "newData.isString() && newData.val().length <= 120" },
           "bannerIcon": { ".validate": "newData.isString() && newData.val().length <= 12" },
@@ -117,6 +120,7 @@ Anyone can fork this public repository and run their own free instance on GitHub
                   "timeLabel": { ".validate": "newData.isString() && newData.val().length <= 32" },
                   "createdAt": { ".validate": "newData.isNumber()" },
                   "borrowed": { ".validate": "newData.isBoolean()" },
+                  "overBudget": { ".validate": "newData.isBoolean()" },
                   "splitGroupId": { ".validate": "newData.isString() && newData.val().length <= 64" },
                   "$other": { ".validate": false }
                 }
@@ -172,10 +176,11 @@ Anyone can fork this public repository and run their own free instance on GitHub
 }
 ```
 
-3. **Verify & Enforce App Check (Fraud Defense / reCAPTCHA Enterprise):**
+3. **Verify & Configure App Check (Fraud Defense / reCAPTCHA Enterprise):**
    * Enable the **reCAPTCHA Enterprise API** in your Google Cloud project, create a web key allowing your GitHub Pages domain (e.g. `yourusername.github.io`), and register it under **Firebase Console → App Check → Apps → reCAPTCHA Enterprise (Fraud Defense)**.
+   * **Travel-network tip:** Increase the **Token time-to-live (TTL)** up to **7 days** under **Firebase Console → App Check → Apps → reCAPTCHA Enterprise** so cached tokens remain valid across flights, theme parks, and flaky connections.
    * Open your live app, open **⚙️ Room → 🛠️ Advanced & Diagnostics → 🛡️ Verify App Check**, and confirm it shows **Verified ✓**.
-   * In **Firebase Console → App Check → APIs → Realtime Database**, confirm **Verified requests** appear, then click **Enforce**.
+   * In **Firebase Console → App Check → APIs → Realtime Database**, confirm **Verified requests** appear. If you frequently travel on cruise ships, resorts, or hotel captive-portal Wi-Fi where reCAPTCHA Enterprise scripts can be blocked, prefer keeping Realtime Database in **Monitoring (unenforced)** mode while traveling so saves queue and sync cleanly instead of failing attestation.
 
 ---
 
@@ -206,6 +211,6 @@ In-app live notifications work automatically on Firebase's free **Spark** plan w
 1. In **Firebase Console → Project Settings → Cloud Messaging → Web Push certificates**, generate a key pair and paste the public key into `DEFAULT_FCM_VAPID_KEY` at the top of `app.js`.
 2. Open your live app, tap **🔔**, and enable notifications — it should display **`FCM Push active`** and save your device's token under `rooms/<roomId>/fcmTokens/<uid>`.
 3. **Test on Spark:** Expand **⚙️ Room → 🛠️ Advanced & Diagnostics → 📋 Copy Device Push Token**, open **Firebase Console → Messaging → New campaign → Send test message**, paste your token, and send a test push.
-4. **Automatic triggers (Blaze plan, 2M free invocations/month):** Deploy Firebase Cloud Functions (Node.js 22) watching `/rooms/{roomId}/tracker/kids/{kidId}/transactions`, `/rooms/{roomId}/tracker/bannerText`, and `/rooms/{roomId}/alerts/{alertId}` to send targeted FCM pushes to matching Kid and Adult tokens automatically, plus an optional midnight Eastern Time scheduled rollover (`advanceTripDaysMidnightET`).
+4. **Automatic triggers (Blaze plan, 2M free invocations/month):** Deploy Firebase Cloud Functions (Node.js 22) watching `/rooms/{roomId}/tracker/kids/{kidId}/transactions`, `/rooms/{roomId}/tracker/bannerText`, and `/rooms/{roomId}/alerts/{alertId}` to send targeted FCM pushes to matching Kid and Adult tokens automatically, plus an hourly scheduled rollover (`advanceTripDaysMidnightET`) that advances each room according to its own IANA `timeZone`.
 
 
