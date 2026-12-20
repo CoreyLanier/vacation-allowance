@@ -1739,7 +1739,7 @@ async function toggleDeviceNotifications(fromSettings = false) {
   if (perm !== 'granted') {
     saveNotifPref(false);
     const msg = perm === 'denied'
-      ? 'Blocked (permission: denied). Enable Notifications in your phone App Info or Chrome Site Settings for coreylanier.github.io.'
+      ? `Blocked (permission: denied). Enable Notifications in your phone App Info or Chrome Site Settings for ${location.hostname}.`
       : 'Prompt dismissed (permission: default). Tap again or allow Notifications in Chrome Site Settings.';
     updateNotifUi(msg);
     toast(msg);
@@ -2280,7 +2280,7 @@ function startRealtimeSync() {
             if (!trulyMissing || !session || session.roomId !== activeRoomId) return;
             lockApp(
               activeRoomId,
-              `Room "${activeRoomId}" was not found in the vacation-allowance database. Create a new room or double-check the Room ID.`
+              `Room "${activeRoomId}" was not found in the database. Create a new room or double-check the Room ID.`
             );
           });
           return;
@@ -2417,7 +2417,7 @@ async function pullTrackerFromCloud(showMsg) {
       }
       lockApp(
         session.roomId,
-        `Room "${session.roomId}" was not found in the vacation-allowance database. Create a new room or double-check the Room ID.`
+        `Room "${session.roomId}" was not found in the database. Create a new room or double-check the Room ID.`
       );
       return;
     }

@@ -1,0 +1,26 @@
+# Secrets & credentials
+.env
+.env.*
+*.pem
+*.key
+*service-account*.json
+*serviceAccount*.json
+google-services.json
+GoogleService-Info.plist
+
+# Firebase CLI & local logs
+.firebase/
+.firebaserc
+firebase-debug.log*
+database-debug.log*
+firestore-debug.log*
+ui-debug.log*
+
+# Dependencies / build artifacts
+node_modules/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -4,6 +4,8 @@ A lightweight, zero-build, mobile-first Progressive Web App (PWA) for tracking k
 
 **Live App:** [coreylanier.github.io/vacation-allowance](https://coreylanier.github.io/vacation-allowance/)
 
+> **Proof of Concept:** This repository serves as a lightweight, zero-backend proof of concept (for [DadBucks](https://github.com/CoreyLanier)) and is not intended for storing sensitive personal or financial data. See [Security Model & Limitations](#-security-model--limitations) below before self-hosting.
+
 ---
 
 ## ✨ Features
@@ -40,147 +42,32 @@ Anyone can fork this public repository and run their own free instance on GitHub
 
 1. **Enable Anonymous Authentication:**
    * **Firebase Console → Authentication → Sign-in method → Anonymous → Enable**.
-2. **Publish Hardened Realtime Database Rules:**
-   * Copy the JSON below into **Firebase Console → Realtime Database → Rules** and click **Publish**:
+2. **Restrict Your Web API Key (Google Cloud Console):**
+   * The Firebase `apiKey` in `app.js` is intentionally public for browser apps, so restrict it to your domain: **Google Cloud Console → APIs & Services → Credentials → Browser key (auto-created by Firebase) → Website restrictions → HTTP referrers** and add `https://<yourusername>.github.io/*` (plus `http://localhost/*` if testing locally).
+3. **Publish Hardened Realtime Database Rules:**
+   * Copy the contents of [`database.rules.json`](./database.rules.json) into **Firebase Console → Realtime Database → Rules** and click **Publish**, **or** deploy via the Firebase CLI:
+     `npx -y firebase-tools@latest deploy --only database --project <your-project-id>` (or `npx.cmd` on Windows PowerShell if script execution is restricted).
+   * Key hardening included:
+     * Denies listing all rooms (`rooms/.read: false`).
+     * Requires authentication (`auth != null`) for all room access and validates all field types and length limits (`$other: false`).
+     * Prevents modifying or deleting existing `alerts` unless the caller is registered in `adultUids`, and requires `fromUid === auth.uid` on new borrow requests.
+     * Removes the legacy `!data.child('adultUids').exists()` write fallback so empty `adultUids` rooms cannot be hijacked.
 
-```json
-{
-  "rules": {
-    ".read": false,
-    ".write": false,
-    "rooms": {
-      ".read": false,
-      ".write": false,
-      "$roomId": {
-        ".read": "auth != null",
-        ".write": "auth != null && ((!data.exists() && newData.child('adultUids').child(auth.uid).val() === newData.child('auth').child('adultHash').val()) || (data.exists() && (!data.child('adultUids').exists() || data.child('adultUids').child(auth.uid).val() === data.child('auth').child('adultHash').val())))",
-        ".validate": "$roomId.length >= 2 && $roomId.length <= 40 && newData.hasChildren(['updatedAt', 'auth', 'tracker'])",
-        "updatedAt": { ".validate": "newData.isNumber() && newData.val() > 0" },
-        "auth": {
-          ".validate": "newData.hasChildren(['adultHash', 'kidHash']) && (newData.hasChild('adultSalt') || newData.hasChild('salt'))",
-          "salt": { ".validate": "newData.isString() && newData.val().length <= 128" },
-          "adultSalt": { ".validate": "newData.isString() && newData.val().length <= 128" },
-          "kidSalt": { ".validate": "newData.isString() && newData.val().length <= 128" },
-          "adultKdf": { ".validate": "newData.val() === 'pbkdf2' || newData.val() === 'sha256'" },
-          "kidKdf": { ".validate": "newData.val() === 'pbkdf2' || newData.val() === 'sha256'" },
-          "adultHash": { ".validate": "newData.isString() && newData.val().length == 64" },
-          "kidHash": { ".validate": "newData.isString() && newData.val().length == 64" },
-          "$other": { ".validate": false }
-        },
-        "adultUids": {
-          "$uid": {
-            ".write": "auth != null && auth.uid == $uid && (!newData.exists() || (newData.isString() && newData.val() === data.parent().parent().child('auth').child('adultHash').val()))",
-            ".validate": "newData.isString() && newData.val().length == 64"
-          }
-        },
-        "tracker": {
-          ".validate": "newData.hasChildren(['dailyAllowance', 'totalDays', 'currentDay', 'kids'])",
-          "tripName": { ".validate": "newData.isString() && newData.val().length <= 80" },
-          "tripIcon": { ".validate": "newData.isString() && newData.val().length <= 12" },
-          "accentColor": { ".validate": "newData.isString() && newData.val().length <= 24" },
-          "currency": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 6" },
-          "budgetMode": { ".validate": "newData.val() === 'daily' || newData.val() === 'lump'" },
-          "allowBorrow": { ".validate": "newData.isBoolean()" },
-          "allowNegative": { ".validate": "newData.isBoolean()" },
-          "dailyAllowance": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000" },
-          "totalDays": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 365" },
-          "currentDay": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= newData.parent().child('totalDays').val()" },
-          "tripStartDate": { ".validate": "newData.isString() && newData.val().length <= 20" },
-          "dayOverrideDate": { ".validate": "newData.isString() && newData.val().length <= 20" },
-          "timeZone": { ".validate": "newData.isString() && newData.val().length <= 64" },
-          "fcmVapidKey": { ".validate": "newData.isString() && newData.val().length <= 200" },
-          "bannerText": { ".validate": "newData.isString() && newData.val().length <= 120" },
-          "bannerIcon": { ".validate": "newData.isString() && newData.val().length <= 12" },
-          "bannerStyle": { ".validate": "newData.val() === 'accent' || newData.val() === 'green' || newData.val() === 'amber' || newData.val() === 'purple'" },
-          "features": {
-            "enableKidCalculator": { ".validate": "newData.isBoolean()" },
-            "enableBorrowRequests": { ".validate": "newData.isBoolean()" },
-            "enableSplitPurchases": { ".validate": "newData.isBoolean()" },
-            "enableCloudSnapshots": { ".validate": "newData.isBoolean()" },
-            "$other": { ".validate": false }
-          },
-          "kidOrder": {
-            ".validate": "newData.hasChild('0')",
-            "$idx": { ".validate": "newData.isString() && newData.val().length <= 24" }
-          },
-          "kids": {
-            "$kidId": {
-              ".validate": "newData.hasChildren(['id', 'name'])",
-              "id": { ".validate": "newData.isString() && newData.val() === $kidId" },
-              "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40" },
-              "dailyAllowance": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000" },
-              "transactions": {
-                "$txIdx": {
-                  ".validate": "newData.hasChildren(['id', 'type', 'amount'])",
-                  "id": { ".validate": "newData.isString() && newData.val().length <= 64" },
-                  "type": { ".validate": "newData.val() === 'spend' || newData.val() === 'bonus' || newData.val() === 'gift'" },
-                  "amount": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000" },
-                  "note": { ".validate": "newData.isString() && newData.val().length <= 200" },
-                  "day": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 365" },
-                  "timeLabel": { ".validate": "newData.isString() && newData.val().length <= 32" },
-                  "createdAt": { ".validate": "newData.isNumber()" },
-                  "borrowed": { ".validate": "newData.isBoolean()" },
-                  "overBudget": { ".validate": "newData.isBoolean()" },
-                  "splitGroupId": { ".validate": "newData.isString() && newData.val().length <= 64" },
-                  "$other": { ".validate": false }
-                }
-              },
-              "$other": { ".validate": false }
-            }
-          },
-          "$other": { ".validate": false }
-        },
-        "snapshots": {
-          "$snapId": {
-            ".validate": "newData.hasChildren(['id', 'createdAt', 'label', 'tracker'])",
-            "id": { ".validate": "newData.isString() && newData.val() === $snapId" },
-            "createdAt": { ".validate": "newData.isNumber() && newData.val() > 0" },
-            "label": { ".validate": "newData.isString() && newData.val().length <= 120" },
-            "trigger": { ".validate": "newData.isString() && newData.val().length <= 40" },
-            "summary": { ".validate": "newData.isString() && newData.val().length <= 160" },
-            "tracker": { ".validate": "newData.hasChildren(['dailyAllowance', 'totalDays', 'currentDay', 'kids'])" },
-            "$other": { ".validate": false }
-          }
-        },
-        "alerts": {
-          "$alertId": {
-            ".write": "auth != null && data.parent().parent().exists()",
-            ".validate": "newData.hasChildren(['id', 'type', 'kidName', 'amount', 'createdAt'])",
-            "id": { ".validate": "newData.isString() && newData.val() === $alertId" },
-            "type": { ".validate": "newData.val() === 'bonus' || newData.val() === 'borrow_request'" },
-            "kidKey": { ".validate": "newData.isString() && newData.val().length <= 24" },
-            "kidName": { ".validate": "newData.isString() && newData.val().length <= 40" },
-            "amount": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000" },
-            "borrowAmount": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000" },
-            "note": { ".validate": "newData.isString() && newData.val().length <= 200" },
-            "createdAt": { ".validate": "newData.isNumber() && newData.val() > 0" },
-            "fromUid": { ".validate": "newData.isString() && newData.val().length <= 128" },
-            "$other": { ".validate": false }
-          }
-        },
-        "fcmTokens": {
-          "$uid": {
-            ".write": "auth != null && auth.uid == $uid && data.parent().parent().exists()",
-            ".validate": "newData.hasChildren(['token', 'role', 'updatedAt'])",
-            "token": { ".validate": "newData.isString() && newData.val().length >= 20 && newData.val().length <= 512" },
-            "role": { ".validate": "newData.val() === 'adult' || newData.val() === 'kid'" },
-            "kidKey": { ".validate": "newData.isString() && newData.val().length <= 24" },
-            "updatedAt": { ".validate": "newData.isNumber() && newData.val() > 0" },
-            "$other": { ".validate": false }
-          }
-        },
-        "$other": { ".validate": false }
-      }
-    }
-  }
-}
-```
-
-3. **Verify & Configure App Check (Fraud Defense / reCAPTCHA Enterprise):**
+4. **Verify & Configure App Check (Fraud Defense / reCAPTCHA Enterprise):**
    * Enable the **reCAPTCHA Enterprise API** in your Google Cloud project, create a web key allowing your GitHub Pages domain (e.g. `yourusername.github.io`), and register it under **Firebase Console → App Check → Apps → reCAPTCHA Enterprise (Fraud Defense)**.
    * **Travel-network tip:** Increase the **Token time-to-live (TTL)** up to **7 days** under **Firebase Console → App Check → Apps → reCAPTCHA Enterprise** so cached tokens remain valid across flights, theme parks, and flaky connections.
    * Open your live app, open **⚙️ Room → 🛠️ Advanced & Diagnostics → 🛡️ Verify App Check**, and confirm it shows **Verified ✓**.
    * In **Firebase Console → App Check → APIs → Realtime Database**, confirm **Verified requests** appear. If you frequently travel on cruise ships, resorts, or hotel captive-portal Wi-Fi where reCAPTCHA Enterprise scripts can be blocked, prefer keeping Realtime Database in **Monitoring (unenforced)** mode while traveling so saves queue and sync cleanly instead of failing attestation.
+
+---
+
+## 🛡️ Security Model & Limitations
+
+Because this PoC runs on Firebase's free **Spark** plan with **no custom backend server**, it makes an intentional trade-off between simplicity and cryptographic isolation:
+
+* **Room IDs act as shared capabilities:** With `.read: "auth != null"` and Anonymous Auth, any user who guesses an exact Room ID can read that room's node (including `auth`, `tracker`, `snapshots`, and `fcmTokens`). Use unguessable Room IDs (e.g., `SUN-7K9P-2026`) rather than simple words.
+* **Client-side password verification:** Because `adultHash` is readable inside the room node so the browser can verify passwords without a backend, a sophisticated attacker with the Room ID can bypass the UI and register their UID in `adultUids`. Do **not** store sensitive data in rooms.
+* **Production upgrade path:** Set `use_server_auth_function: true` in Remote Config and verify passwords inside a server-side Cloud Function (or switch to real **Firebase Authentication** email/password accounts with server-managed membership roles) so password hashes and push tokens are never readable by clients.
 
 ---
 

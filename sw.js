@@ -1,7 +1,7 @@
-const CACHE_NAME = 'vacation-allowance-v19';
+const CACHE_NAME = 'vacation-allowance-v20';
 const FIREBASE_SDK_CACHE = 'vacation-allowance-firebase-11.6.1';
 const FIREBASE_SDK_PREFIX = 'https://www.gstatic.com/firebasejs/11.6.1/';
-const CORE_ASSETS = ['./', './index.html', './styles.css?v=19', './app.js?v=19', './manifest.json'];
+const CORE_ASSETS = ['./', './index.html', './styles.css?v=20', './app.js?v=20', './manifest.json'];
 const FIREBASE_SDK_ASSETS = [
   `${FIREBASE_SDK_PREFIX}firebase-app.js`,
   `${FIREBASE_SDK_PREFIX}firebase-app-check.js`,
